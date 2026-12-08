@@ -1,6 +1,7 @@
-import { SLOTS, type Profile, type ActiveSkill, type LiveState, type MainClass, type NewSave, type SaveData, type Settings, type SlotId } from '../types/game';
-import { CLASSES, HIDDEN_POWER, computeStats } from '../data/creationData';
+import { SLOTS, type Profile, type ActiveSkill, type LiveState, type LifeSkill, type MainClass, type NewSave, type Track, type SaveData, type Settings, type SlotId } from '../types/game';
+import { CLASSES, HIDDEN_POWER, classBonus, computeStats } from '../data/creationData';
 import { CATALOG } from '../data/quests';
+import { LIFE_SKILLS, syncBonus } from '../systems/masterySystem';
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(`void:${key}`); return raw ? (JSON.parse(raw) as T) : fallback; }
   catch { return fallback; }
@@ -25,10 +26,10 @@ function live(s: NewSave): LiveState {
     : s.mainClass === 'Rogue' ? [skill('Shadow Strike', 'hit', 4, 0, 12), skill('Kinetic Burst', 'area', 9, 0, 20)]
     : [skill('Power Strike', 'hit', 4, 0, 12), skill('Fast Healing', 'heal', 12, 0, 20)];
   const done = s.tutorialGraduated ?? false, n = done ? 0 : Math.min(s.level, 5) - 1;
-  return { weaponMastery: {}, skillMastery: {}, mainClass: s.mainClass ?? 'Warrior', subClass: null, unlockedHiddenClasses: [], gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
+  return { bonusStats: classBonus(s.mainClass ?? 'Warrior'), lifeSkills: Object.fromEntries(LIFE_SKILLS.map((k) => [k, { level: 0, xp: 0 }])) as Record<LifeSkill, Track>, weaponMastery: {}, skillMastery: {}, mainClass: s.mainClass ?? 'Warrior', subClass: null, unlockedHiddenClasses: [], gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
     townHallBoard: {}, tutorialBonusStats: { str: n, agi: n, int: n }, currentHp: s.stats.health, currentMp: s.stats.mana, currentAura: s.stats.aura, recoveryCharges: 3, maxRecoveryCharges: 3,
     quickSlots: [{ name: 'Health Potion', qty: 3 }, { name: 'Mana Pill', qty: 2 }, { name: 'Qi Stone', qty: 2 }, null, null],
-    skillSlots: [...own, skill('Sweeping Arc', 'area', 6, 0, 15), null], inventory: [s.weapon ?? 'Longsword', `${type} primer`],
+    skillSlots: [...own, skill('Sweeping Arc', 'area', 6, 0, 15), null], inventory: s.weapon ? [s.weapon] : [],
     position: { x: 40, y: 80 }, chestOpened: false,
     currentZoneId: 'forest_road', discoveredZones: ['forest_road'], tutorialGraduated: false, zoneTimers: {}, zoneState: {}, inGameMinutes: 0 };
 }
@@ -44,7 +45,10 @@ export function getSave(id: SlotId): SaveData | null {
   base.weapon = renamed[base.weapon ?? ''] ?? base.weapon;
   base.dranaAffinity = HIDDEN_POWER[base.subClass ?? ''] ?? CLASSES[base.mainClass].power;
   base.elementalBranch = base.mainClass === 'Mage' ? base.elementalBranch ?? 'Fire' : null;
-  return { ...live(base), ...base };
+  const full = { ...live(base), ...base };
+  if (full.weapon && !full.inventory.includes(full.weapon)) full.inventory.push(full.weapon);
+  syncBonus(full);
+  return full;
 }
 export const writeSave = (id: SlotId, data: NewSave) => write(id, data);
 export const deleteSave = (id: SlotId) => write(id, null);

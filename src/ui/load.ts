@@ -5,7 +5,7 @@ import { CLASSES, affinityBadge, classTitle, statLine } from '../data/creationDa
 export function sheet(s: SaveData) {
   const x = s.stats;
   return `<p class="text-sm"><b>${esc(s.name)}</b>, ${esc(classTitle(s))}<br>
-  Power: ${esc(s.dranaAffinity)}${s.elementalBranch ? ` (${esc(s.elementalBranch)})` : ''}<br>Weapon: ${esc(s.weapon ?? 'Not set')}. ${affinityBadge(s.mainClass, s.weapon)}<br>
+  Power: ${esc(s.dranaAffinity)}${s.elementalBranch ? ` (${esc(s.elementalBranch)})` : ''}<br>Weapon: ${esc(s.weapon ?? 'Unarmed')}. ${affinityBadge(s.mainClass, s.weapon)}<br>
   Subclass paths: ${CLASSES[s.mainClass].subclasses.join(', ')}. Hidden classes: ${esc(s.unlockedHiddenClasses.join(', ') || 'none discovered')}<br>
   Talents: ${esc(s.talents.join(', ') || 'None')}<br>${statLine(x)}<br>
   ${esc(s.continent)}, ${esc(new Date(s.timestamp).toLocaleString())}</p>`;

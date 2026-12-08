@@ -1,4 +1,5 @@
 import { COMPANIONS, CONSUMABLES, FACTIONS, GEAR, GUILDS, ZONE_FACTION, getRepTier } from '../data/factions';
+import { SHOP } from '../data/creationData';
 import { HUBS } from '../data/quests';
 import { ZONES } from '../data/worldMap';
 import type { Game } from '../game/engine';
@@ -12,20 +13,21 @@ export function openFactions(game: Game) {
   const price = (base: number) => Math.round(base * getRepTier(game.rep()).price);
   const gear = (name: string) => GEAR.find((g) => name.endsWith(g.name));
   const draw = () => {
-    const zone = s.currentZoneId, faction = FACTIONS[ZONE_FACTION[zone]];
+    const zone = s.currentZoneId, faction = FACTIONS[ZONE_FACTION[zone]] ?? 'Traveller';
     let html: string;
     if (tab === 0) {
       html = Object.entries(FACTIONS).map(([id, name]) => {
         const r = s.reputation[id] ?? 0, t = getRepTier(r);
         return `<div><b>${name}</b>: ${t.name} (${r})<meter class="w-full" min="-100" max="100" value="${r}"></meter><small>${t.effect}</small></div>`;
       }).join('');
-    } else if (tab === 1 && !HUBS.includes(zone)) {
+    } else if (tab === 1 && ![...HUBS, 'forest_road'].includes(zone)) {
       html = `<p>Visit a hub: ${HUBS.map((h) => ZONES[h].name).join(', ')}.</p>`;
     } else if (tab === 1) {
-      html = (Object.keys(GUILDS) as GuildId[]).map((g) => `<div>${btn(`data-join="${g}"`, s.joinedGuild === g ? `Member: ${FACTIONS[g]}` : pending === g ? 'Confirm (permanent)' : `Join ${FACTIONS[g]}`, !!s.joinedGuild)}<p class="text-sm">${GUILDS[g].perk}</p></div>`).join('')
+      html = (zone === 'forest_road' ? [] : (Object.keys(GUILDS) as GuildId[])).map((g) => `<div>${btn(`data-join="${g}"`, s.joinedGuild === g ? `Member: ${FACTIONS[g]}` : pending === g ? 'Confirm (permanent)' : `Join ${FACTIONS[g]}`, !!s.joinedGuild)}<p class="text-sm">${GUILDS[g].perk}</p></div>`).join('')
         + `<h3>${faction} merchant. Gold: ${s.gold}</h3>`
         + Object.entries(CONSUMABLES).map(([n, p]) => btn(`data-buy="${n}"`, `Buy ${n} (${price(p)})`, s.gold < price(p))).join('')
-        + GEAR.filter((g) => game.rep() >= g.minRep).map((g) => btn(`data-buy="${faction} ${g.name}"`, `Buy ${g.name}, +${g.bonus} ${g.stat} (${price(g.price)})`, s.gold < price(g.price) || s.inventory.includes(`${faction} ${g.name}`))).join('')
+        + GEAR.filter((g) => zone !== 'forest_road' && game.rep() >= g.minRep).map((g) => btn(`data-buy="${faction} ${g.name}"`, `Buy ${g.name}, +${g.bonus} ${g.stat} (${price(g.price)})`, s.gold < price(g.price) || s.inventory.includes(`${faction} ${g.name}`))).join('')
+        + '<h3>Weapons</h3>' + Object.entries(SHOP).map(([n, [, , p]]) => btn(`data-weapon="${n}"`, `Buy ${n} (${price(p)})`, s.gold < price(p) || s.inventory.includes(n))).join('')
         + '<h3>Sell for half</h3>'
         + s.quickSlots.map((q) => (q && q.qty ? btn(`data-sell="${q.name}"`, `${q.name} x${q.qty}`) : '')).join('')
         + s.inventory.filter(gear).map((n) => btn(`data-sell="${esc(n)}"`, esc(n))).join('');
@@ -52,6 +54,7 @@ export function openFactions(game: Game) {
       }
       draw();
     });
+    click(body, '[data-weapon]', (el) => { const n = el.dataset.weapon!; s.gold -= price(SHOP[n][2]); s.inventory.push(n); draw(); });
     click(body, '[data-sell]', (el) => {
       const name = el.dataset.sell!, g = gear(name), q = s.quickSlots.find((x) => x?.name === name);
       if (g) { s.inventory.splice(s.inventory.indexOf(name), 1); s.stats[g.stat] -= g.bonus; s.gold += g.price / 2; }

@@ -1,13 +1,15 @@
 export interface Settings { levelMode: 'manual' | 'automatic'; combatLog: boolean; master: number; music: number; sfx: number; muted: boolean; dpad: boolean }
 export type Stat = 'str' | 'agi' | 'int' | 'mana' | 'health' | 'aura' | 'con' | 'wis' | 'lck';
 export interface Track { level: number; xp: number }
+export type Primary = 'str' | 'agi' | 'con' | 'int' | 'wis' | 'lck';
+export type LifeSkill = 'Cook' | 'Woodcutter' | 'Angler' | 'Tailor' | 'Miner' | 'Alchemist' | 'Carpenter' | 'Blacksmith';
 export type SubClassId = 'Paladin' | 'Barbarian' | 'Monk' | 'Cleric' | 'Druid' | 'Enchanter' | 'Necromancer' | 'Sorcerer' | 'Bard' | 'Archer' | 'Assassin' | 'Ranger' | HiddenClass;
 export type Stats = Record<Stat, number>;
 export type Affinity = 'Martial Vigor & Kinetic Force' | 'Arcane & Elemental Resonance' | 'Shadow Step & Lethal Precision' | 'Ballistic Qi / Ignition Mana' | 'Dual Flowing + Hardened Mana Resonance';
 export type MainClass = 'Warrior' | 'Mage' | 'Rogue';
 export type HiddenClass = 'Gunslinger' | 'Spellsword';
 export type Element = 'Fire' | 'Metal' | 'Rock' | 'Wood' | 'Water' | 'Ice' | 'Wind' | 'Lightning';
-export interface QuickSlotItem { name: 'Health Potion' | 'Mana Pill' | 'Qi Stone' | 'Drana Stabilizer'; qty: number }
+export interface QuickSlotItem { name: 'Health Potion' | 'Mana Pill' | 'Qi Stone' | 'Drana Stabilizer' | 'Spiced Fish' | 'Trail Ration'; qty: number }
 export interface ActiveSkill { name: string; kind: 'hit' | 'area' | 'heal' | 'ward'; cooldownMs: number; remainingCooldownMs: number; mpCost: number; auraCost: number; dranaType: Affinity }
 export type QuestCategory = 'Story' | 'Companion' | 'Guild' | 'Side' | 'Town Hall';
 export interface QuestDefinition {
@@ -20,6 +22,7 @@ export type ActiveQuest = QuestDefinition & { progress: number; expiresAtInGameM
 export type GuildId = 'warriors' | 'wizards' | 'clerics' | 'seventh_house';
 export type CompanionId = 'grissenda' | 'hirge' | 'adaon';
 export interface LiveState {
+  bonusStats: Record<Primary, number>; lifeSkills: Record<LifeSkill, Track>;
   mainClass: MainClass; subClass: SubClassId | null; weaponMastery: Record<string, Track>; skillMastery: Record<string, Track>; unlockedHiddenClasses: HiddenClass[];
   bestiary: Record<string, { kills: number; discovered: boolean }>; defeatedBosses: string[];
   materials: Record<string, number>; weaponUpgradeLevel: number;

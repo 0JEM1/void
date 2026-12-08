@@ -1,8 +1,8 @@
-import { CLASSES, PRIMARY, classTitle, xpForLevel } from '../data/creationData';
+import { CLASSES, PRIMARY, classTitle, isWeapon, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
 import type { SlotId, Stat } from '../types/game';
-import { DISCIPLINES, TECHNIQUES, masteryRows } from '../systems/masterySystem';
+import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES, masteryRows } from '../systems/masterySystem';
 import { $, click, esc, modal } from './dom';
 import { sheet } from './load';
 import { net, toState } from '../services/network';
@@ -92,10 +92,21 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   game.askGraduate = () => {
     release();
     const { dialog, body } = modal('Leave the tutorial?');
-    body.innerHTML = `<p>Tutorial gains: STR +${game.s.tutorialBonusStats.str}, Speed +${game.s.tutorialBonusStats.agi}, Mind +${game.s.tutorialBonusStats.int}. You restart at level 1, keeping 25% of your tutorial stat gains and one skill. Choose the skill, or close to stay.</p>${game.s.skillSlots.map((k, i) => (k ? `<button class="btn w-full" data-skill="${i}">${esc(k.name)}</button>` : '')).join('')}`;
+    body.innerHTML = `<p>You restart at level 1 with stats reset: 7 points plus 25% of your tutorial points to assign again, and one skill. Choose the skill, or close to stay.</p>${game.s.skillSlots.map((k, i) => (k ? `<button class="btn w-full" data-skill="${i}">${esc(k.name)}</button>` : '')).join('')}`;
     click(body, '[data-skill]', (el) => { dialog.close(); game.graduate(+el.dataset.skill!); game.travel('lannegar'); });
   };
   game.openQuests = (source) => { release(); openQuests(game, source); };
+  game.openStation = (skill) => {
+    release();
+    const { body } = modal(skill);
+    const draw = () => {
+      const have = game.s.materials, recipes = CRAFTS[skill] ?? [];
+      body.innerHTML = `<p class="text-sm">${Object.entries(have).filter(([, n]) => n > 0).map(([m, n]) => `${m} x${n}`).join(', ') || 'No materials yet.'}</p>${skill === 'Alchemist' ? '<button class="btn w-full" data-gather>Gather herbs</button>' : ''}${recipes.map((r, i) => `<button class="btn w-full" data-make="${i}" ${Object.entries(r.needs).every(([m, n]) => (have[m] ?? 0) >= n) ? '' : 'disabled'}>${r.name}<br><small>${Object.entries(r.needs).map(([m, n]) => `${n} ${m}`).join(', ')}</small></button>`).join('')}`;
+      click(body, '[data-gather]', () => { game.gather(skill, 'Wild Herbs'); draw(); });
+      click(body, '[data-make]', (el) => { game.craft(skill, recipes[+el.dataset.make!]); draw(); });
+    };
+    draw();
+  };
   const ids: Record<string, string> = { bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
@@ -112,8 +123,11 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     body.append(extra);
     const draw = () => {
       const s = game.s;
-      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<button class="btn" data-stat="${k}" ${s.skillPoints ? '' : 'disabled'}>+${k.toUpperCase()} (${s.stats[k]})</button>`).join('')}
-      <details><summary>Skills and mastery</summary>${masteryRows(s.weaponMastery, DISCIPLINES)}${masteryRows(s.skillMastery, [...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))])}</details>`;
+      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<p>${k.toUpperCase()}: ${s.stats[k] - s.bonusStats[k]} base + ${s.bonusStats[k]} bonus = ${s.stats[k]} <button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></p>`).join('')}
+      <h3>Weapon: ${esc(s.weapon ?? 'Unarmed')}</h3><button class="btn" data-equip="">Unequip (Unarmed)</button>${s.inventory.filter(isWeapon).map((w) => `<button class="btn" data-equip="${esc(w)}">Equip ${esc(w)}</button>`).join('')}
+      <h3>Life skills</h3>${masteryRows(s.lifeSkills, LIFE_SKILLS)}<h3>Weapon disciplines</h3>${masteryRows(s.weaponMastery, DISCIPLINES)}
+      <h3>Combat techniques</h3>${masteryRows(s.skillMastery, [...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))])}`;
+      click(extra, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); draw(); });
       click(extra, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); draw(); });
     };
     draw();

@@ -35,7 +35,7 @@ export const COMPANIONS: Record<CompanionId, { name: string; role: string; zone:
   hirge: { name: 'Hirge', role: 'Cleric: heals below 45% HP, smites undead', zone: 'altus', maxHp: 130, weapon: 'Mace' },
   adaon: { name: 'Adaon', role: 'Rogue: fast, critical hits, disarms chests', zone: 'coast', maxHp: 110, weapon: 'Daggers' },
 };
-export const CONSUMABLES = { 'Health Potion': 20, 'Mana Pill': 20, 'Qi Stone': 25, 'Drana Stabilizer': 60 };
+export const CONSUMABLES = { 'Health Potion': 20, 'Mana Pill': 20, 'Qi Stone': 25, 'Drana Stabilizer': 60, 'Spiced Fish': 15, 'Trail Ration': 12 };
 export const GEAR = [
   { name: 'Guard Cloak', price: 80, stat: 'health', bonus: 15, minRep: -100 },
   { name: 'Relic Blade', price: 300, stat: 'str', bonus: 4, minRep: 60 },

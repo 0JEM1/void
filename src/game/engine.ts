@@ -1,24 +1,60 @@
-import { CLASSES, GROWTH, disciplineOf, hasAffinity, isBow, weaponStat, xpForLevel } from '../data/creationData';
+import { CLASSES, FOUND, classBonus, computeStats, disciplineOf, hasAffinity, isBow, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
 import { CATALOG, HUBS } from '../data/quests';
 import type { ActiveQuest, QuestDefinition } from '../types/game';
-import { COMPANIONS, FACTIONS, GUILDS, GUILD_QUESTS, QUEST_REP, RIVALS, SOLDIERS, UNDEAD, ZONE_FACTION, getRepTier } from '../data/factions';
+import { CONSUMABLES, COMPANIONS, FACTIONS, GUILDS, GUILD_QUESTS, QUEST_REP, RIVALS, SOLDIERS, UNDEAD, ZONE_FACTION, getRepTier } from '../data/factions';
 import type { CompanionId, GuildId } from '../types/game';
 import { BESTIARY, bossIn } from '../data/bestiary';
-import { train } from '../systems/masterySystem';
-import type { Stat, Track, CoopHit, CoopPlayer } from '../types/game';
+import { syncBonus, train, type Craft } from '../systems/masterySystem';
+import type { LifeSkill, QuickSlotItem, Stat, Track, CoopHit, CoopPlayer } from '../types/game';
 import { BIOMES, ZONES, respawnIn } from '../data/worldMap';
 import type { SaveData } from '../types/game';
-type Kind = 'goblin' | 'dummy' | 'npc' | 'chest' | 'fire' | 'exit' | 'dungeon' | 'board';
+type Kind = 'goblin' | 'dummy' | 'npc' | 'chest' | 'fire' | 'exit' | 'dungeon' | 'board' | 'timber' | 'vein' | 'water' | 'herb' | 'loom' | 'bench' | 'anvil';
 interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number }
 const make = (kind: Kind, x: number, y: number): Thing => ({ kind, x, y, hp: kind === 'goblin' ? 70 : 60, posture: 0, stagger: 0, wind: 0, cd: 0 });
 const SPOTS = [[152, 72], [72, 8], [8, 72], [72, 152], [152, 20], [8, 130]];
-const COLORS: Record<Kind, string> = { goblin: '#6fa04a', dummy: '#b08850', npc: '#d9d2c3', chest: '#d9a441', fire: '#f06a2a', exit: '#7fe0ff', dungeon: '#3a1d52', board: '#8a6a3a' };
+const COLORS: Record<Kind, string> = { goblin: '#6fa04a', dummy: '#b08850', npc: '#d9d2c3', chest: '#d9a441', fire: '#f06a2a', exit: '#7fe0ff', dungeon: '#3a1d52', board: '#8a6a3a', timber: '#5a8a3a', vein: '#8a8f9a', water: '#3a8ac0', herb: '#7ac07a', loom: '#c0a0d0', bench: '#a07040', anvil: '#555a66' };
+const NODES: [Kind, number, number][] = [['timber', 30, 125], ['vein', 140, 100], ['water', 110, 140], ['herb', 45, 140], ['loom', 100, 110], ['bench', 60, 100], ['anvil', 100, 40]];
 
 export class Game {
   foes: Thing[] = [];
   props: Thing[] = [];
   askGraduate: () => void = () => {};
   openQuests: (source: 'board' | 'npc') => void = () => {};
+  openStation: (skill: LifeSkill) => void = () => {};
+  private workAt = 0;
+  private addMaterial(m: string) { this.s.materials[m] = (this.s.materials[m] ?? 0) + 1; this.log(`Gathered ${m}`); }
+  gather(skill: LifeSkill, item: string) {
+    if (performance.now() < this.workAt) return;
+    this.workAt = performance.now() + 1000;
+    this.addMaterial(item);
+    if (item === 'Wild Herbs' && Math.random() < 0.5) this.addMaterial('Flax Cloth');
+    this.practise(this.s.lifeSkills, skill, 10);
+  }
+  craft(skill: LifeSkill, r: Craft) {
+    const s = this.s;
+    if (Object.entries(r.needs).some(([m, n]) => (s.materials[m] ?? 0) < n)) return;
+    if (r.name === 'Reinforce +1') {
+      if (!s.weapon || s.weaponUpgradeLevel >= 5) return this.log('Nothing to reinforce');
+      s.weaponUpgradeLevel++;
+    } else if (r.name in CONSUMABLES) {
+      const name = r.name as QuickSlotItem['name'], q = s.quickSlots;
+      let i = q.findIndex((x) => x?.name === name);
+      if (i < 0) i = q.findIndex((x) => !x || !x.qty);
+      if (i < 0) return this.log('No free quick slot');
+      q[i] = { name, qty: (q[i]?.name === name ? q[i]!.qty : 0) + 1 };
+    } else if (s.inventory.includes(r.name)) return this.log('You already own that');
+    else s.inventory.push(r.name);
+    for (const [m, n] of Object.entries(r.needs)) s.materials[m] -= n;
+    this.log(`Made ${r.name}`);
+    this.practise(s.lifeSkills, skill, 10);
+    syncBonus(s);
+  }
+  equip(w: string | null) { this.s.weapon = w; this.log(w ? `Equipped ${w}` : 'Fighting unarmed'); }
+  private findWeapon() {
+    const w = FOUND[Math.floor(Math.random() * FOUND.length)];
+    if (this.s.inventory.includes(w)) return;
+    this.s.inventory.push(w); this.log(`Found weapon: ${w}`);
+  }
   pal = { x: 0, y: 0, cd: 0, healCd: 0 };
   private ward = 0;
   private stable = 0;
@@ -47,6 +83,7 @@ export class Game {
   private loot(t: Thing) {
     const s = this.s, add = (m: string) => { s.materials[m] = (s.materials[m] ?? 0) + 1; this.log(`Found ${m}`); };
     this.record(t).kills++;
+    if (t.boss || Math.random() < 0.08) this.findWeapon();
     if (t.boss) {
       s.defeatedBosses.push(t.boss); s.gold += 100 * this.zone.tier;
       add('Void Core'); add('Dragon Scale');
@@ -152,7 +189,7 @@ export class Game {
     this.foes.forEach((f, i) => { if (f.kind === 'goblin') f.hp += z.tier * 20; if (f.kind !== 'dummy' && this.state.dead.includes(i)) f.hp = 0; });
     this.foes.forEach((f) => { if (f.kind === 'goblin') this.record(f); });
     if (z.id !== 'sunken') this.spawnBoss(); // the Undermother waits behind the dungeon entrance
-    this.props = [...(HUBS.includes(z.id) ? [make('board', 55, 30)] : []), make('npc', 40, 55), make('chest', 110, 20), make('fire', 25, 95), ...(z.tier >= 7 ? [make('dungeon', 20, 20)] : []),
+    this.props = [...NODES.filter(([k]) => !['loom', 'bench', 'anvil'].includes(k) || HUBS.includes(z.id) || z.id === 'forest_road').map(([k, x, y]) => make(k, x, y)), ...(HUBS.includes(z.id) ? [make('board', 55, 30)] : []), make('npc', 40, 55), make('chest', 110, 20), make('fire', 25, 95), ...(z.tier >= 7 ? [make('dungeon', 20, 20)] : []),
       ...z.exits.map((to, i) => ({ ...make('exit', SPOTS[i][0], SPOTS[i][1]), to }))];
   }
   travel(to: string) {
@@ -174,11 +211,11 @@ export class Game {
     this.log(`Entered ${this.zone.name}`);
   }
   graduate(skill: number) {
-    const s = this.s, growth = GROWTH;
-    for (const k of Object.keys(growth) as (keyof typeof growth)[]) {
-      const bonus = growth[k] * (Math.min(s.level, 5) - 1);
-      s.stats[k] = Math.round((s.stats[k] - bonus * 0.75) * 10) / 10;
-    }
+    const s = this.s, earned = 3 * (Math.min(s.level, 5) - 1);
+    s.stats = computeStats(s.mainClass);
+    s.bonusStats = classBonus(s.mainClass);
+    s.skillPoints = 7 + Math.round(earned * 0.25);
+    syncBonus(s);
     s.level = 1; s.xp = 0; s.skillSlots = [s.skillSlots[skill], null, null, null]; s.tutorialGraduated = true;
     this.restore();
     this.log('Tutorial graduated');
@@ -231,7 +268,7 @@ export class Game {
   }
   private practise(book: Record<string, Track>, key: string, xp: number) {
     const level = train(book, key, xp);
-    if (level) this.log(`${key} mastery ${level}`);
+    if (level) { this.log(`${key} mastery ${level}`); syncBonus(this.s); }
   }
   spend(k: Stat) {
     const s = this.s;
@@ -243,9 +280,8 @@ export class Game {
   levelUp() {
     const s = this.s;
     while (s.xp >= xpForLevel(s.level) && (s.tutorialGraduated || s.level < 5)) {
-      s.xp -= xpForLevel(s.level); s.level++; s.skillPoints++;
-      for (const k of Object.keys(GROWTH) as (keyof typeof GROWTH)[]) s.stats[k] = Math.round((s.stats[k] + GROWTH[k]) * 10) / 10;
-      if (!s.tutorialGraduated) { for (const k of ['str', 'agi', 'int'] as const) s.tutorialBonusStats[k] = Math.round((s.tutorialBonusStats[k] + GROWTH[k]) * 10) / 10; }
+      s.xp -= xpForLevel(s.level); s.level++; s.skillPoints += 3;
+      s.stats.health += 10; s.stats.mana += 10; s.stats.aura += 5;
       this.log(`Level ${s.level} reached`);
     }
   }
@@ -290,6 +326,8 @@ export class Game {
     if (q.name === 'Health Potion') s.currentHp = Math.min(s.stats.health, s.currentHp + 50);
     if (q.name === 'Mana Pill') s.currentMp = Math.min(s.stats.mana, s.currentMp + 50);
     if (q.name === 'Qi Stone') s.currentAura = Math.min(s.stats.aura, s.currentAura + 30);
+    if (q.name === 'Spiced Fish') { s.currentHp = Math.min(s.stats.health, s.currentHp + 40); s.currentMp = Math.min(s.stats.mana, s.currentMp + 10); }
+    if (q.name === 'Trail Ration') { s.currentHp = Math.min(s.stats.health, s.currentHp + 15); s.currentAura = Math.min(s.stats.aura, s.currentAura + 30); }
     if (q.name === 'Drana Stabilizer') { s.currentMp = Math.min(s.stats.mana, s.currentMp + 30); s.currentAura = Math.min(s.stats.aura, s.currentAura + 30); }
     this.log(`Used ${q.name}`);
   }
@@ -300,7 +338,7 @@ export class Game {
     s.recoveryCharges--; s.currentHp = Math.min(s.stats.health, s.currentHp + s.stats.health * 0.4 * this.healing());
     this.log('Recovery used');
   }
-  context() { const t = this.near(this.props, 20); return t ? ({ npc: 'Talk', chest: 'Open', fire: 'Rest', exit: 'Travel', dungeon: 'Inspect', board: 'Town Hall' } as Record<string, string>)[t.kind] : ''; }
+  context() { const t = this.near(this.props, 20); return t ? ({ npc: 'Talk', chest: 'Open', fire: 'Rest', exit: 'Travel', dungeon: 'Inspect', board: 'Town Hall', timber: 'Chop', vein: 'Mine', water: 'Fish', herb: 'Herbs', loom: 'Weave', bench: 'Carpentry', anvil: 'Forge' } as Record<string, string>)[t.kind] : ''; }
   private restore() { const s = this.s; s.currentHp = s.stats.health; s.currentMp = s.stats.mana; s.currentAura = s.stats.aura; s.recoveryCharges = s.maxRecoveryCharges; if (s.companionState) s.companionState.hp = s.companionState.maxHp; }
   interact() {
     const t = this.context();
@@ -308,6 +346,12 @@ export class Game {
     if (t === 'Talk' || t === 'Open') this.progress('interact');
     if (t === 'Open') this.progress('collect');
     if (t === 'Talk' || t === 'Town Hall') this.openQuests(t === 'Talk' ? 'npc' : 'board');
+    if (t === 'Chop') this.gather('Woodcutter', 'Timber');
+    if (t === 'Mine') this.gather('Miner', 'Iron Ore');
+    if (t === 'Fish') this.gather('Angler', 'Fresh Fish');
+    const station = ({ Herbs: 'Alchemist', Weave: 'Tailor', Carpentry: 'Carpenter', Forge: 'Blacksmith' } as Record<string, LifeSkill>)[t];
+    if (station) this.openStation(station);
+    if (t === 'Rest' && (this.s.materials['Fresh Fish'] || this.s.materials['Wild Herbs'])) this.openStation('Cook');
     if (t === 'Travel') this.travel(this.near(this.props, 20).to!);
     if (t === 'Inspect') { if (this.zone.id !== 'sunken' || !this.spawnBoss()) this.log('A secret dungeon entrance. It is sealed for now.'); }
     if (t === 'Rest') {
@@ -321,6 +365,7 @@ export class Game {
     if (t === 'Open') {
       if (this.state.chest) return this.log('The chest is empty');
       this.state.chest = true;
+      if (Math.random() < 0.5) this.findWeapon();
       if (this.zone.tier >= 4 && this.s.activeCompanionId !== 'adaon') { this.s.currentHp -= 15; this.log('The chest was trapped!'); }
       this.s.quickSlots.forEach((q) => { if (q) q.qty++; });
       this.log('Chest: +1 of each consumable');
@@ -355,8 +400,8 @@ export class Game {
       if (t) {
         this.atk = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008);
         const d = disciplineOf(w), level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0;
-        let dmg = s.stats[weaponStat(w)] * (1 + 0.15 * s.weaponUpgradeLevel) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
-        if (Math.random() < (s.stats.lck * 0.5 + level + strike) / 100) dmg *= 1.5;
+        let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * s.weaponUpgradeLevel) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
+        if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
         const gain = t.kind === 'dummy' ? 4 : 8;
         this.practise(s.weaponMastery, d, gain);
         this.practise(s.skillMastery, 'Basic Strike', gain);
@@ -414,6 +459,7 @@ export class Game {
         g.fillStyle = '#e8c547'; g.font = '6px monospace'; g.fillText(t.name!, x - 30, y - 34);
       } else if (t.kind === 'goblin' || t.kind === 'dummy') box(x, y - 13, t.hp / 7, 2, '#d04848');
       if (t.to) { g.fillStyle = '#fff'; g.font = '6px monospace'; g.fillText(ZONES[t.to].name, x - 20, y - 14); }
+      if (NODES.some(([k]) => k === t.kind)) { g.fillStyle = '#cde'; g.font = '6px monospace'; g.fillText(t.kind, x - 9, y - 9); }
     }
     for (const o of this.peers) {
       const [x, ground] = iso(o.x, o.y), y = ground - (o.air ? 10 : 0), hue = [...o.id].reduce((n, c) => n + c.charCodeAt(0), 0) % 360;
