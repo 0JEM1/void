@@ -1,14 +1,14 @@
 import { SLOTS, type SaveData, type SlotId } from '../types/game';
 import { createTestSave, deleteSave, getSave } from '../services/storage';
 import { click, esc, modal } from './dom';
-import { CLASSES, affinityBadge, classTitle } from '../data/creationData';
+import { CLASSES, affinityBadge, classTitle, statLine } from '../data/creationData';
 export function sheet(s: SaveData) {
   const x = s.stats;
   return `<p class="text-sm"><b>${esc(s.name)}</b>, ${esc(classTitle(s))}<br>
   Power: ${esc(s.dranaAffinity)}${s.elementalBranch ? ` (${esc(s.elementalBranch)})` : ''}<br>Weapon: ${esc(s.weapon ?? 'Not set')}. ${affinityBadge(s.mainClass, s.weapon)}<br>
   Subclass paths: ${CLASSES[s.mainClass].subclasses.join(', ')}. Hidden classes: ${esc(s.unlockedHiddenClasses.join(', ') || 'none discovered')}<br>
-  Talents: ${esc(s.talents.join(', ') || 'None')}<br>HP ${x.health}, MP ${x.mana}, Aura ${x.aura}, STR ${x.strength}, SPD ${x.speed}, Mind ${x.mind}<br>
-  ${esc(s.continent)}, ${esc(new Date(s.timestamp).toLocaleString())}${s.xpBoost ? '<br><b>+10% XP ("lol")</b>' : ''}</p>`;
+  Talents: ${esc(s.talents.join(', ') || 'None')}<br>${statLine(x)}<br>
+  ${esc(s.continent)}, ${esc(new Date(s.timestamp).toLocaleString())}</p>`;
 }
 export function openLoad(play: (id: SlotId) => void) {
   const { dialog, body } = modal('Load game');

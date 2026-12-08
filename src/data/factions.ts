@@ -38,6 +38,6 @@ export const COMPANIONS: Record<CompanionId, { name: string; role: string; zone:
 export const CONSUMABLES = { 'Health Potion': 20, 'Mana Pill': 20, 'Qi Stone': 25, 'Drana Stabilizer': 60 };
 export const GEAR = [
   { name: 'Guard Cloak', price: 80, stat: 'health', bonus: 15, minRep: -100 },
-  { name: 'Relic Blade', price: 300, stat: 'strength', bonus: 4, minRep: 60 },
+  { name: 'Relic Blade', price: 300, stat: 'str', bonus: 4, minRep: 60 },
   { name: 'Relic Mail', price: 300, stat: 'health', bonus: 30, minRep: 60 },
 ] as const;

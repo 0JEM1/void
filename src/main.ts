@@ -2,7 +2,6 @@ import { showCharacterCreation } from './ui/characterCreation';
 import './style.css';
 import { startGame } from './ui/gameHud';
 import type { SlotId } from './types/game';
-import { getProfile } from './services/storage';
 import { startBackground } from './ui/background';
 import { openCredits } from './ui/credits';
 import { $, click } from './ui/dom';
@@ -16,7 +15,7 @@ const actions: Record<string, [string, () => void]> = {
   settings: ['Settings', openSettings], credits: ['Credits', () => openCredits()],
 };
 function showMenu() {
-  app.innerHTML = `<h1 class="logo">VOID</h1><nav class="flex flex-col gap-2 w-64">${Object.entries(actions).map(([k, [label]]) => `<button class="btn" data-a="${k}">${label}</button>`).join('')}</nav>${getProfile().supporter ? '<p>Supporter, +10% XP</p>' : ''}`;
+  app.innerHTML = `<h1 class="logo">VOID</h1><nav class="flex flex-col gap-2 w-64">${Object.entries(actions).map(([k, [label]]) => `<button class="btn" data-a="${k}">${label}</button>`).join('')}</nav>`;
   click(app, '[data-a]', (el) => {
     actions[el.dataset.a!][1]();
     if (el.dataset.a === 'credits') document.querySelector('dialog')?.addEventListener('close', showMenu);

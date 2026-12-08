@@ -7,7 +7,7 @@ export type NetMessage =
   | { type: 'state'; state: PlayerState } | { type: 'hit'; hit: CoopHit } | { type: 'chat'; text: string };
 export const toState = (s: SaveData, live: Partial<PlayerState> = {}): PlayerState => ({
   race: `Human [${s.subClass ?? s.mainClass}]`, level: s.level, weapon: s.weapon ?? 'Unarmed', zoneId: s.currentZoneId, x: s.position.x, y: s.position.y,
-  hp: s.currentHp, maxHp: s.stats.health, mode: 'Aura', air: false, attacking: false, ...live,
+  hp: s.currentHp, maxHp: s.stats.health, air: false, attacking: false, ...live,
 });
 const url = import.meta.env.VITE_WS_URL as string | undefined;
 class Network {

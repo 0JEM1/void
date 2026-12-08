@@ -1,7 +1,8 @@
-import { CLASSES, classTitle, xpForLevel } from '../data/creationData';
+import { CLASSES, PRIMARY, classTitle, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
-import type { SlotId } from '../types/game';
+import type { SlotId, Stat } from '../types/game';
+import { DISCIPLINES, TECHNIQUES, masteryRows } from '../systems/masterySystem';
 import { $, click, esc, modal } from './dom';
 import { sheet } from './load';
 import { net, toState } from '../services/network';
@@ -26,7 +27,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   <div class="hud bottom-2 inset-x-2 flex flex-wrap items-end justify-between gap-2">
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
-    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('mode')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
+    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
   const log = (m: string, always = false) => {
     if (!always && !settings.combatLog) return;
     const box = $('#log', app), line = document.createElement('div');
@@ -53,7 +54,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), q: () => game.toggleMode(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, b: () => { release(); openBestiary(game); },
+    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, b: () => { release(); openBestiary(game); },
   };
   ['z', 'x', 'c', 'v'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
@@ -91,11 +92,11 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   game.askGraduate = () => {
     release();
     const { dialog, body } = modal('Leave the tutorial?');
-    body.innerHTML = `<p>Tutorial gains: STR +${game.s.tutorialBonusStats.strength}, Speed +${game.s.tutorialBonusStats.speed}, Mind +${game.s.tutorialBonusStats.mind}. You restart at level 1, keeping 25% of your tutorial stat gains and one skill. Choose the skill, or close to stay.</p>${game.s.skillSlots.map((k, i) => (k ? `<button class="btn w-full" data-skill="${i}">${esc(k.name)}</button>` : '')).join('')}`;
+    body.innerHTML = `<p>Tutorial gains: STR +${game.s.tutorialBonusStats.str}, Speed +${game.s.tutorialBonusStats.agi}, Mind +${game.s.tutorialBonusStats.int}. You restart at level 1, keeping 25% of your tutorial stat gains and one skill. Choose the skill, or close to stay.</p>${game.s.skillSlots.map((k, i) => (k ? `<button class="btn w-full" data-skill="${i}">${esc(k.name)}</button>` : '')).join('')}`;
     click(body, '[data-skill]', (el) => { dialog.close(); game.graduate(+el.dataset.skill!); game.travel('lannegar'); });
   };
   game.openQuests = (source) => { release(); openQuests(game, source); };
-  const ids: Record<string, string> = { bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', mode: 'q', fly: 'f', parry: 'k', dodge: ' ' };
+  const ids: Record<string, string> = { bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => click(app, `#q${i}`, () => game.useItem(i)));
@@ -107,6 +108,15 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     const ready = game.s.xp >= xpForLevel(game.s.level);
     body.innerHTML = `${sheet(game.s)}<p>Inventory: ${esc(game.s.inventory.join(', '))}</p>${ready ? '<button class="btn" id="up">Level up</button>' : ''}<p>Gold: ${game.s.gold}</p><button class="btn" id="log-open">Quest journal</button>`;
     click(body, '#up', () => { game.levelUp(); dialog.close(); });
+    const extra = document.createElement('div');
+    body.append(extra);
+    const draw = () => {
+      const s = game.s;
+      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<button class="btn" data-stat="${k}" ${s.skillPoints ? '' : 'disabled'}>+${k.toUpperCase()} (${s.stats[k]})</button>`).join('')}
+      <details><summary>Skills and mastery</summary>${masteryRows(s.weaponMastery, DISCIPLINES)}${masteryRows(s.skillMastery, [...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))])}</details>`;
+      click(extra, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); draw(); });
+    };
+    draw();
     click(body, '#log-open', () => { dialog.close(); openQuests(game); });
   });
   const set = (id: string, text: string) => { const el = $(`#${id}`, app); if (el.textContent !== text) el.textContent = text; };
@@ -127,7 +137,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     game.peers = (coop && net.room?.players.filter((p) => p.id !== net.id && p.zoneId === game.s.currentZoneId)) || [];
     if (coop && now - sent >= 66) {
       sent = now;
-      net.send({ type: 'state', state: toState(game.s, { mode: game.mode, attacking: attackKey }) });
+      net.send({ type: 'state', state: toState(game.s, { attacking: attackKey }) });
     }
     game.draw(g, canvas.width, canvas.height);
     const s = game.s;
@@ -143,7 +153,6 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     s.quickSlots.forEach((q, i) => set(`q${i}`, q ? `${q.name.split(' ')[1]} ${q.qty}` : String(i + 1)));
     set('use', game.context() ? `${game.context()} (E)` : 'Interact');
     set('heal', `Recover ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
-    set('mode', game.mode === 'Aura' ? 'Aura (Q)' : 'Flowing (Q)');
     const art = CLASSES[s.mainClass].dash;
     set('fly', game.dashCd > 0 ? `${art} ${Math.ceil(game.dashCd)}s` : `${art} (F)`);
     requestAnimationFrame(frame);

@@ -55,13 +55,13 @@ for (const row of BOSS_ROWS.split('\n')) {
   BESTIARY[name] = { id: name, name, category: CATEGORIES[9], zoneId, isBoss: true, hp: 400 + tier * 100, damage: 20 + tier * 3, weakness: weakness as Weakness, dropMaterial: 'Void Core', lore };
 }
 export const bossIn = (zoneId: string) => Object.values(BESTIARY).find((e) => e.isBoss && e.zoneId === zoneId);
-export interface Recipe { name: string; forge: boolean; gold: number; needs: Record<string, number>; bonus?: ['health' | 'strength', number] }
+export interface Recipe { name: string; forge: boolean; gold: number; needs: Record<string, number>; bonus?: ['health' | 'str', number] }
 export const RECIPES: Recipe[] = [
   { name: 'Health Potion', forge: false, gold: 5, needs: { 'Goblin Ear': 2 } },
   { name: 'Mana Pill', forge: false, gold: 5, needs: { 'Rune Fragment': 1 } },
   { name: 'Qi Stone', forge: false, gold: 5, needs: { 'Iron Scrap': 2 } },
   { name: 'Drana Stabilizer', forge: false, gold: 30, needs: { 'Spirit Ash': 2, 'Rune Fragment': 1 } },
   { name: 'Dragonscale Aegis', forge: true, gold: 200, needs: { 'Dragon Scale': 2 }, bonus: ['health', 40] },
-  { name: 'Voidsteel Blade', forge: true, gold: 250, needs: { 'Void Core': 1, 'Iron Scrap': 5 }, bonus: ['strength', 6] },
+  { name: 'Voidsteel Blade', forge: true, gold: 250, needs: { 'Void Core': 1, 'Iron Scrap': 5 }, bonus: ['str', 6] },
 ];
 export const upgradeRecipe = (next: number): Recipe => ({ name: `Weapon +${next}`, forge: true, gold: 50 * next, needs: { 'Iron Scrap': 2 * next, ...(next >= 4 ? { 'Dragon Scale': 1 } : {}) } });
