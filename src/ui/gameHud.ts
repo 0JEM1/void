@@ -1,4 +1,4 @@
-import { xpForLevel } from '../data/creationData';
+import { CLASSES, classTitle, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
 import type { SlotId } from '../types/game';
@@ -26,7 +26,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   <div class="hud bottom-2 inset-x-2 flex flex-wrap items-end justify-between gap-2">
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
-    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('mode')}${btn('fly', 'Fly (F)')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
+    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('mode')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
   const log = (m: string, always = false) => {
     if (!always && !settings.combatLog) return;
     const box = $('#log', app), line = document.createElement('div');
@@ -53,7 +53,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.jump(), q: () => game.toggleMode(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, b: () => { release(); openBestiary(game); },
+    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), q: () => game.toggleMode(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, b: () => { release(); openBestiary(game); },
   };
   ['z', 'x', 'c', 'v'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
@@ -127,13 +127,13 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     game.peers = (coop && net.room?.players.filter((p) => p.id !== net.id && p.zoneId === game.s.currentZoneId)) || [];
     if (coop && now - sent >= 66) {
       sent = now;
-      net.send({ type: 'state', state: toState(game.s, { mode: game.mode, air: game.air, attacking: attackKey }) });
+      net.send({ type: 'state', state: toState(game.s, { mode: game.mode, attacking: attackKey }) });
     }
     game.draw(g, canvas.width, canvas.height);
     const s = game.s;
     const values = { hp: s.currentHp / s.stats.health, mp: s.currentMp / s.stats.mana, aura: s.currentAura / s.stats.aura, xp: s.xp / xpForLevel(s.level) };
     Object.entries(values).forEach(([id, v]) => ($(`#${id}`, app).style.width = `${Math.max(0, Math.min(1, v)) * 100}%`));
-    set('who', `${s.name}, level ${s.level}`);
+    set('who', `${s.name}, ${classTitle(s)}`);
     const c = s.companionState;
     set('pal', c && s.activeCompanionId ? `${COMPANIONS[s.activeCompanionId].name}, level ${c.level}, HP ${Math.ceil(c.hp)}/${c.maxHp}${c.hp ? '' : ' (down: rest)'}` : 'No Permanent Companion');
     const m = Math.floor(s.inGameMinutes) % 720;
@@ -144,7 +144,8 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     set('use', game.context() ? `${game.context()} (E)` : 'Interact');
     set('heal', `Recover ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
     set('mode', game.mode === 'Aura' ? 'Aura (Q)' : 'Flowing (Q)');
-    set('fly', game.air ? `Airborne ${Math.floor(game.airTime)}s` : game.flightCooldown ? `Cooldown ${Math.ceil(game.flightCooldown)}s` : 'Fly (F)');
+    const art = CLASSES[s.mainClass].dash;
+    set('fly', game.dashCd > 0 ? `${art} ${Math.ceil(game.dashCd)}s` : `${art} (F)`);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

@@ -5,7 +5,7 @@ import type { QuickSlotItem } from '../types/game';
 import { $, click, esc, modal } from './dom';
 export function openBestiary(game: Game) {
   const { body } = modal('Bestiary');
-  const s = game.s, smith = s.race === 'Dwarf' || s.joinedGuild === 'warriors';
+  const s = game.s, smith = s.joinedGuild === 'warriors';
   let tab = 0, filter = 'All', note = '';
   const gold = (r: Recipe) => Math.round(r.gold * (r.forge && smith ? 0.7 : 1));
   const can = (r: Recipe) => s.gold >= gold(r) && Object.entries(r.needs).every(([m, n]) => (s.materials[m] ?? 0) >= n) && !s.inventory.includes(r.name);

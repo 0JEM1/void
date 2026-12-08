@@ -1,11 +1,10 @@
 export interface Settings { levelMode: 'manual' | 'automatic'; combatLog: boolean; master: number; music: number; sfx: number; muted: boolean; dpad: boolean }
 export type Stat = 'strength' | 'speed' | 'mind' | 'mana' | 'health' | 'aura';
 export type Stats = Record<Stat, number>;
-export type Affinity = 'Physical Magic' | 'Elemental Magic' | 'Spirit Magic';
+export type Affinity = 'Physical Magic' | 'Elemental & Spirit Magic' | 'Shadow & Kinetic Aura' | 'Ballistic Qi / Ignition Mana' | 'Dual Flowing + Hardened Mana Resonance';
+export type MainClass = 'Warrior' | 'Mage' | 'Rogue';
+export type HiddenClass = 'Gunslinger' | 'Spellsword';
 export type Element = 'Fire' | 'Metal' | 'Rock' | 'Wood' | 'Water' | 'Ice' | 'Wind' | 'Lightning';
-export type RaceCategory = 'Humanoid' | 'Undead & Spirit' | 'Mythical & Supernatural' | 'Artificial' | 'Other / Isekai';
-export interface Movement { type: 'ground' | 'hover' | 'flight'; note: string; doubleJump?: boolean; seconds?: number; mpDrainPerSec?: number; cooldownSeconds?: number }
-export interface Race { name: string; category: RaceCategory; mods: number[]; passive: string; locked: boolean; movement: Movement }
 export interface QuickSlotItem { name: 'Health Potion' | 'Mana Pill' | 'Qi Stone' | 'Drana Stabilizer'; qty: number }
 export interface ActiveSkill { name: string; kind: 'hit' | 'area' | 'heal' | 'ward'; cooldownMs: number; remainingCooldownMs: number; mpCost: number; auraCost: number; dranaType: Affinity }
 export type QuestCategory = 'Story' | 'Companion' | 'Guild' | 'Side' | 'Town Hall';
@@ -19,6 +18,7 @@ export type ActiveQuest = QuestDefinition & { progress: number; expiresAtInGameM
 export type GuildId = 'warriors' | 'wizards' | 'clerics' | 'seventh_house';
 export type CompanionId = 'grissenda' | 'hirge' | 'adaon';
 export interface LiveState {
+  mainClass: MainClass; subClass: string | null; unlockedHiddenClasses: HiddenClass[];
   bestiary: Record<string, { kills: number; discovered: boolean }>; defeatedBosses: string[];
   materials: Record<string, number>; weaponUpgradeLevel: number;
   reputation: Record<string, number>; joinedGuild: GuildId | null; activeCompanionId: CompanionId | null;

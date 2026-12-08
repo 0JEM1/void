@@ -1,5 +1,5 @@
-import { SLOTS, type Profile, type ActiveSkill, type LiveState, type NewSave, type SaveData, type Settings, type SlotId } from '../types/game';
-import { RACES } from '../data/creationData';
+import { SLOTS, type Profile, type ActiveSkill, type LiveState, type MainClass, type NewSave, type SaveData, type Settings, type SlotId } from '../types/game';
+import { CLASSES, HIDDEN_POWER } from '../data/creationData';
 import { CATALOG } from '../data/quests';
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(`void:${key}`); return raw ? (JSON.parse(raw) as T) : fallback; }
@@ -21,11 +21,11 @@ function live(s: NewSave): LiveState {
   const skill = (name: string, kind: ActiveSkill['kind'], sec: number, mpCost: number, auraCost: number): ActiveSkill =>
     ({ name, kind, cooldownMs: sec * 1000, remainingCooldownMs: 0, mpCost, auraCost, dranaType: type });
   const el = s.elementalBranch ?? 'Fire';
-  const own = type === 'Elemental Magic' ? [skill(`${el} Bolt`, 'hit', 3, 20, 0), skill(`${el} Burst`, 'area', 10, 40, 0)]
-    : type === 'Spirit Magic' ? [skill('Mind Spike', 'hit', 4, 20, 0), skill('Life Mend', 'heal', 12, 30, 0)]
+  const own = s.mainClass === 'Mage' ? [skill(`${el} Bolt`, 'hit', 3, 20, 0), skill('Mana Barrier', 'ward', 14, 25, 0)]
+    : s.mainClass === 'Rogue' ? [skill('Shadow Strike', 'hit', 4, 0, 12), skill('Kinetic Burst', 'area', 9, 0, 20)]
     : [skill('Power Strike', 'hit', 4, 0, 12), skill('Fast Healing', 'heal', 12, 0, 20)];
   const done = s.tutorialGraduated ?? false, n = done ? 0 : Math.min(s.level, 5) - 1;
-  return { gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
+  return { mainClass: s.mainClass ?? 'Warrior', subClass: null, unlockedHiddenClasses: [], gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
     townHallBoard: {}, tutorialBonusStats: { strength: n, speed: n, mind: n }, currentHp: s.stats.health, currentMp: s.stats.mana, currentAura: s.stats.aura, recoveryCharges: 3, maxRecoveryCharges: 3,
     quickSlots: [{ name: 'Health Potion', qty: 3 }, { name: 'Mana Pill', qty: 2 }, { name: 'Qi Stone', qty: 2 }, null, null],
     skillSlots: [...own, skill('Sweeping Arc', 'area', 6, 0, 15), null], inventory: [s.weapon ?? 'Longsword', `${type} primer`],
@@ -36,14 +36,17 @@ function live(s: NewSave): LiveState {
 export function getSave(id: SlotId): SaveData | null {
   const s = read<SaveData | null>(id, null);
   if (!s) return null;
-  const base = { ...DEFAULTS(), ...s };
+  const base = { ...DEFAULTS(), ...s, race: 'Human' };
+  base.mainClass ??= /Elemental|Spirit/.test(s.dranaAffinity ?? '') ? 'Mage' : CLASSES.Rogue.weapons.includes(s.weapon ?? '') ? 'Rogue' : 'Warrior';
+  base.dranaAffinity = HIDDEN_POWER[base.subClass ?? ''] ?? CLASSES[base.mainClass].power;
+  base.elementalBranch = base.mainClass === 'Mage' ? base.elementalBranch ?? 'Fire' : null;
   return { ...live(base), ...base };
 }
 export const writeSave = (id: SlotId, data: NewSave) => write(id, data);
 export const deleteSave = (id: SlotId) => write(id, null);
 export function createTestSave(id: SlotId) {
   const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-  writeSave(id, { ...DEFAULTS(), name: pick(['Kael', 'Mira', 'Jin', 'Seren']), race: pick(RACES.filter((r) => !r.locked)).name,
+  writeSave(id, { ...DEFAULTS(), name: pick(['Kael', 'Mira', 'Jin', 'Seren']), race: 'Human', mainClass: pick<MainClass>(['Warrior', 'Mage', 'Rogue']), weapon: pick(['Longsword', 'Wand', 'Dagger', 'Bow']),
     continent: 'The Shattered Lands', tutorialGraduated: true, currentZoneId: 'lannegar', discoveredZones: ['lannegar'], level: 1 + Math.floor(Math.random() * 50), timestamp: Date.now(), xpBoost: getProfile().supporter ? 10 : 0 });
 }
 export function claimSupporter() {

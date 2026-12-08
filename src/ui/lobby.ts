@@ -2,11 +2,12 @@ import { net, toState } from '../services/network';
 import { getProfile, getSave, saveProfile } from '../services/storage';
 import { SLOTS, type SlotId } from '../types/game';
 import { $, click, esc, modal } from './dom';
+import { classTitle } from '../data/creationData';
 export function openLobby(start: (slot: SlotId) => void) {
   const { dialog, body } = modal('Friends lobby');
   const filled = SLOTS.filter((id) => getSave(id));
   if (!filled.length) { body.innerHTML = '<p>Create a character first, then bring them here.</p>'; return; }
-  const label = (id: SlotId) => { const s = getSave(id)!; return `${id === 'quick' ? 'Quicksave' : `Slot ${id.slice(-1)}`}: ${s.name}, level ${s.level} ${s.race}, ${s.weapon ?? 'Unarmed'}`; };
+  const label = (id: SlotId) => { const s = getSave(id)!; return `${id === 'quick' ? 'Quicksave' : `Slot ${id.slice(-1)}`}: ${s.name}, ${classTitle(s)}, ${s.weapon ?? 'Unarmed'}`; };
   body.innerHTML = `<select id="slot" class="btn w-full" aria-label="Character">${filled.map((id) => `<option value="${id}">${esc(label(id))}</option>`).join('')}</select>
   <input id="name" maxlength="16" placeholder="Display name" value="${esc(getProfile().displayName)}">
   <button class="btn w-full" data-go="host">Host a room</button>
