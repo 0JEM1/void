@@ -435,10 +435,10 @@ export class Game {
       if (t) {
         this.atk = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008);
         const d = disciplineOf(w), level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0;
-        let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
+        let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
         if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
         if (this.auraActive > 0) dmg += s.stats.int * 0.75 + s.stats.wis * 0.75;
-        const gain = t.kind === 'dummy' ? 4 : 8;
+        const gain = t.kind === 'dummy' ? 2 : t.boss ? 14 : 8;
         this.practise(s.weaponMastery, d, gain);
         this.practise(s.skillMastery, 'Basic Strike', gain);
         if (s.joinedGuild === 'warriors' && !spell) t.posture += 15;

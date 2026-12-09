@@ -2,7 +2,7 @@ import { CLASSES, PRIMARY, STAT_TIP, classBonus, classTitle, disciplineOf, hasAf
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
 import type { Primary, SlotId, Stat, Track } from '../types/game';
-import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES } from '../systems/masterySystem';
+import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES, masteryNeed } from '../systems/masterySystem';
 import { $, click, esc, modal } from './dom';
 import { sheet } from './load';
 import { net, toState } from '../services/network';
@@ -28,12 +28,12 @@ const ITEM_TIPS: Record<string, string> = {
 function weaponTip(g: Game, w: string) {
   const s = g.s, upg = s.weaponUpgrades[w] ?? 0, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
   const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
-  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * upg) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * lvl) * (match ? 1.25 : 1);
+  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * upg) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * lvl) * (match ? 1.25 : 1);
   const aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
   return [w ? `${w} +${upg}` : 'Unarmed', `Discipline: ${d}`,
     `Damage per hit: ${base.toFixed(1)}${g.auraActive > 0 ? ` + ${aura.toFixed(1)} Aura = ${(base + aura).toFixed(1)}` : ` (${(base + aura).toFixed(1)} with Aura)`}`,
     w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${upg} (+${upg * 15}% damage)` : 'Unarmed: scales with STR + 0.5x AGI',
-    `Mastery level ${lvl}: +${lvl * 4}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
+    `Mastery level ${lvl}: +${lvl * 2}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
     ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'].join('\n');
 }
 function tipFor(g: Game, name: string) {
@@ -188,8 +188,8 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#leave', () => { persist(slot); stop.abort(); document.body.classList.remove('game'); dispatchEvent(new Event('resize')); exit(); });
   const chip = (name: string, label = name) => `<span class="chip" data-tip="${esc(tipFor(game, name))}">${esc(label)}</span>`;
   const row = (book: Record<string, Track>, k: string) => {
-    const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = 50 * (t.level + 1);
-    return `<div class="text-sm" data-tip="${esc(`${k}\nLevel ${t.level}, XP ${t.xp}/${need}\n${link ? `Every 2 levels: +1 bonus ${link}` : 'Each level: +4% efficiency'}`)}">${esc(k)}${link ? ` (${link})` : ''}: Lv ${t.level}<progress class="w-full" max="${need}" value="${t.xp}"></progress></div>`;
+    const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = masteryNeed(t.level);
+    return `<div class="text-sm" data-tip="${esc(`${k}\nLevel ${t.level}, XP ${t.xp}/${need}\n${link ? `Every 2 levels: +1 bonus ${link}` : (k === 'Basic Strike' ? 'Each level: +2% damage' : 'Each level: +4% efficiency')}`)}">${esc(k)}${link ? ` (${link})` : ''}: Lv ${t.level}<progress class="w-full" max="${need}" value="${t.xp}"></progress></div>`;
   };
   const grid = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
   const sheetHtml = () => {
