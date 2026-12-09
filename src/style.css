@@ -28,3 +28,5 @@ body.game #app{position:relative;z-index:1;pointer-events:none}
 .hud.center{top:.5rem;left:50%;transform:translateX(-50%);width:min(22rem,38vw)}
 .hud input{pointer-events:auto}
 @media (max-width:700px){.hud.center{top:12rem;width:60vw}}
+.hud canvas{pointer-events:auto;cursor:pointer;image-rendering:pixelated;border:2px solid #6b5a8e;background:#05040a;width:148px;height:148px;margin-left:auto}
+#manifest{font-size:.75rem}

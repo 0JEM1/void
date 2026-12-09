@@ -44,6 +44,14 @@ export function computeStats(c: MainClass): Stats {
   for (const [k, v] of Object.entries(CLASSES[c].bonus)) stats[k as Stat] += v;
   return stats;
 }
+export const STAT_TIP: Record<Primary, string> = {
+  str: 'Physical damage for STR weapons. Unarmed uses STR + 0.5 AGI.',
+  agi: 'Move speed, attack speed, dodge chance. Scales daggers, bows and claws.',
+  con: 'Max HP (+8 each) and Stamina (+4 each). Proper Aura lasts INT x CON x (0.25 x LCK) seconds.',
+  int: 'Scales magic weapons, Max MP (+6 each), MP regen. Aura damage adds 0.75 x INT.',
+  wis: 'Healing power and staff scaling. Aura damage adds 0.75 x WIS.',
+  lck: 'Critical chance, dodge chance, rare drops. Proper Aura lasts INT x CON x (0.25 x LCK) seconds.',
+};
 export const xpForLevel = (level: number) => 10000 * 2.5 ** (level - 1);
 export const TALENTS: Record<MainClass | 'Universal', Record<string, string>> = {
   Warrior: { 'Iron Body': '+10% max HP', 'Unbreakable Posture': 'Posture breaks slower', Sunder: 'Cracks armour', 'Spear Wall': 'Stops charges' },

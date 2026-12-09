@@ -13,34 +13,38 @@ const iso = (x: number, y: number): P => [x - y, (x + y) / 2];
 
 export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: number) {
   const s = game.s, p = s.position, z = game.zone, now = performance.now();
-  const town = HUBS.includes(z.id), wet = WATER.includes(z.id), Z = w < 700 ? 2.5 : 3;
+  const town = HUBS.includes(z.id), wet = WATER.includes(z.id), Z = w < 700 ? 3 : 4, SZ = w < 700 ? 2 : 3;
   const [cx, cy] = iso(p.x, p.y), ox = Math.round(w / 2 - cx * Z), oy = Math.round(h / 2 - cy * Z);
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0d0b1a'; g.fillRect(0, 0, w, h);
   g.setTransform(Z, 0, 0, Z, ox, oy);
   const quad = (pts: P[], c: string) => { g.fillStyle = c; g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.fill(); };
-  for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) {
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) {
     const odd = (i + j) % 2;
     let c = BIOMES[z.biome][odd];
-    if (i === 10 || j === 10) c = odd ? '#6b5236' : '#75593b';
-    if (town && i >= 1 && i < 12 && j >= 7 && j < 16) c = odd ? '#6f6a72' : '#7b757d';
-    if (i === 12 && j === 3) c = '#5b2a3a';
-    if (wet && j === 16) c = '#c2a878';
-    if (wet && j > 16) c = (i + j + Math.floor(now / 600)) % 2 ? '#1b4965' : '#2c7da0';
-    if (wet && j >= 16 && (i === 5 || i === 10)) c = j % 2 ? '#7a5230' : '#8a5e38';
+    if (i === 20 || j === 20) c = odd ? '#6b5236' : '#75593b';
+    if (town && i >= 2 && i < 24 && j >= 14 && j < 32) c = odd ? '#6f6a72' : '#7b757d';
+    if (i === 24 && j === 6) c = '#5b2a3a';
+    if (wet && j === 33) c = '#c2a878';
+    if (wet && j > 33) c = (i + j + Math.floor(now / 600)) % 2 ? '#1b4965' : '#2c7da0';
+    if (wet && j >= 33 && [10, 11, 20, 21].includes(i)) c = j % 2 ? '#7a5230' : '#8a5e38';
     const x = i * 16, y = j * 16;
     quad([iso(x, y), iso(x + 16, y), iso(x + 16, y + 16), iso(x, y + 16)], c);
   }
-  let bx = 0, by = 0, flip = false;
-  const at = (x: number, y: number, left = false) => { const [a, b] = iso(x, y); bx = Math.round(a); by = Math.round(b); flip = left; };
-  const box = (dx: number, dy: number, bw: number, bh: number, c: string) => {
-    const x = bx + (flip ? -dx - bw : dx);
-    g.fillStyle = OUT; g.fillRect(x - 0.5, by + dy - 0.5, bw + 1, bh + 1);
-    g.fillStyle = c; g.fillRect(x, by + dy, bw, bh);
+  const world = () => g.setTransform(Z, 0, 0, Z, ox, oy);
+  let flip = false;
+  const at = (x: number, y: number, left = false) => {
+    const [a, b] = iso(x, y);
+    g.setTransform(SZ, 0, 0, SZ, Math.round(ox + a * Z), Math.round(oy + b * Z)); flip = left;
   };
-  const shadow = (r: number) => { g.fillStyle = '#0006'; g.fillRect(bx - r, by - 1, r * 2, 3); };
+  const box = (dx: number, dy: number, bw: number, bh: number, c: string) => {
+    const x = flip ? -dx - bw : dx, e = 1 / SZ;
+    g.fillStyle = OUT; g.fillRect(x - e, dy - e, bw + 2 * e, bh + 2 * e);
+    g.fillStyle = c; g.fillRect(x, dy, bw, bh);
+  };
+  const shadow = (r: number) => { g.fillStyle = '#0006'; g.fillRect(-r, -1, r * 2, 3); };
   const hit = (t: Thing) => now - (t.hurt ?? 0) < 90;
 
-  const hero = (x: number, y: number, color: string, cls: string, weapon: string, moving: boolean, left: boolean, attack: boolean, parry: boolean) => {
+  const hero = (x: number, y: number, color: string, cls: string, weapon: string, moving: boolean, left: boolean, attack: boolean, parry: boolean, aura = false) => {
     at(x, y, left); shadow(6);
     const step = moving ? Math.floor(now / 130) % 2 : 0, bob = moving ? step : Math.floor(now / 600) % 2, hy = -9 + bob;
     box(-4, -3 - step, 3, 3, '#3a2a20'); box(1, -3 - (moving ? 1 - step : 0), 3, 3, '#3a2a20');
@@ -60,6 +64,12 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
       if (d === 'Heavy Arms') box(3, hy - 9, 6, 4, '#aab2c0');
     }
     if (attack) for (let k = 0; k < 4; k++) { const a = -1.2 + ((Math.floor(now / 60) + k) % 5) * 0.5; box(Math.round(7 + Math.cos(a) * 7), Math.round(hy + Math.sin(a) * 7), 2, 2, '#fff7c2'); }
+    if (aura) {
+      g.fillStyle = Math.floor(now / 150) % 2 ? '#ffd34d' : '#e0334c';
+      g.fillRect(-8, -24 + bob, 16, 1); g.fillRect(-8, 1, 16, 1); g.fillRect(-8, -24 + bob, 1, 25); g.fillRect(7, -24 + bob, 1, 25);
+      for (let k = 0; k < 6; k++) g.fillRect(-7 + ((k * 5 + Math.floor(now / 90)) % 14), -((now / 40 + k * 9) % 26), 1, 2);
+      box(6, hy - 9, 1, 9, '#ffd34d');
+    }
     if (parry) { box(7, hy - 7, 3, 11, '#9fe8ff'); box(8, hy - 10, 1, 2, '#ffffff'); }
   };
   const foe = (f: Thing) => {
@@ -67,7 +77,7 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
     const kind = BESTIARY[f.boss ?? f.name ?? z.enemy]?.category, bob = Math.floor(now / 400) % 2;
     const skin = hit(f) ? '#ffffff' : f.stagger > 0 ? '#fff3b0' : f.boss ? '#8a1f3a' : z.enemy === 'Goblin' ? '#6fa04a' : '#9a7a62';
     if (f.boss) {
-      g.fillStyle = '#e8c54733'; g.fillRect(bx - 13, by - 35, 26, 35); shadow(11);
+      g.fillStyle = '#e8c54733'; g.fillRect(-13, -35, 26, 35); shadow(11);
       box(-7, -6, 5, 6, '#33303a'); box(2, -6, 5, 6, '#33303a'); box(-8, -19 + bob, 16, 13, skin);
       box(-12, -19 + bob, 5, 6, '#aab2c0'); box(7, -19 + bob, 5, 6, '#aab2c0'); box(-5, -27 + bob, 10, 8, '#e4c4a8');
       box(-5, -30 + bob, 10, 3, '#e8c547'); box(-5, -33 + bob, 2, 3, '#e8c547'); box(3, -33 + bob, 2, 3, '#e8c547'); box(12, -30, 3, 28, '#d7dde8');
@@ -101,21 +111,23 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
       case 'dummy': shadow(6); box(-1, -8, 2, 8, '#6b4a2e'); box(-4, -16, 8, 8, hit(t) ? '#ffffff' : '#c9a45c'); box(-8, -14, 4, 2, '#6b4a2e'); box(4, -14, 4, 2, '#6b4a2e'); box(-3, -23, 6, 6, '#d9b86c'); break;
     }
   };
-  const house = (x: number, y: number, roof: string) => {
-    const up = ([a, b]: P, n: number): P => [a, b - n], a = iso(x - 16, y + 12), b = iso(x + 16, y + 12), c = iso(x + 16, y - 12), d = iso(x - 16, y - 12);
-    quad([a, b, up(b, 20), up(a, 20)], '#c9b48a'); quad([b, c, up(c, 20), up(b, 20)], '#a8956f');
-    g.strokeStyle = '#5a3d26'; g.lineWidth = 1;
-    for (const [from, to] of [[a, up(a, 20)], [b, up(b, 20)], [c, up(c, 20)], [up(a, 11), up(b, 11)]]) { g.beginPath(); g.moveTo(...from); g.lineTo(...to); g.stroke(); }
-    quad([up(a, 20), up(b, 20), up(c, 20), up(d, 20)], roof); quad([up(a, 20), up(b, 20), up(iso(x, y), 34)], roof);
-    at(x, y + 12); box(-2, -9, 5, 9, '#5a3d26');
+  const house = (b: Game['buildings'][number]) => {
+    const { x, y } = b, hw = b.w / 2, hd = b.d / 2, up = ([u, v]: P, n: number): P => [u, v - n];
+    const a = iso(x - hw, y + hd), r = iso(x + hw, y + hd), c = iso(x + hw, y - hd), d = iso(x - hw, y - hd), top = up(iso(x, y), 56);
+    quad([a, r, up(r, 34), up(a, 34)], '#c9b48a'); quad([r, c, up(c, 34), up(r, 34)], '#a8956f');
+    g.strokeStyle = '#5a3d26'; g.lineWidth = 1.5;
+    for (const [from, to] of [[a, up(a, 34)], [r, up(r, 34)], [c, up(c, 34)], [up(a, 17), up(r, 17)]] as [P, P][]) { g.beginPath(); g.moveTo(...from); g.lineTo(...to); g.stroke(); }
+    quad([up(a, 34), up(r, 34), top], b.roof); quad([up(r, 34), up(c, 34), top], b.roof); quad([up(r, 34), up(c, 34), top], '#0004');
+    quad([up(d, 34), up(a, 34), top], b.roof);
+    quad([iso(x - 5, y + hd), iso(x + 5, y + hd), up(iso(x + 5, y + hd), 22), up(iso(x - 5, y + hd), 22)], '#5a3d26');
   };
 
   const list: [number, () => void][] = [];
   const add = (x: number, y: number, fn: () => void) => list.push([x + y, fn]);
-  if (town) for (const [x, y, roof] of [[40, 105, '#8a3b32'], [150, 100, '#3f5c8a'], [30, 255, '#6b5a2e'], [175, 170, '#8a3b32']] as const) add(x, y, () => house(x, y, roof));
-  for (let k = 0; k < 40; k++) {
-    const x = ((k * 97 + 23) % 300) + 10, y = ((k * 57 + ((k * k * 13) % 80) + 17) % 300) + 10;
-    if ((x < 200 && y > 90 && y < 270) || Math.abs(x - 168) < 20 || Math.abs(y - 168) < 20 || (wet && y > 240)) continue;
+  game.buildings.forEach((b) => add(b.x, b.y, () => house(b)));
+  for (let k = 0; k < 90; k++) {
+    const x = ((k * 97 + 23) % 600) + 20, y = ((k * 57 + ((k * k * 13) % 160) + 17) % 600) + 20;
+    if ((x < 400 && y > 180 && y < 540) || Math.abs(x - 328) < 24 || Math.abs(y - 328) < 24 || (wet && y > 500)) continue;
     add(x, y, () => tree(x, y));
   }
   game.props.forEach((t) => add(t.x, t.y, () => prop(t)));
@@ -124,19 +136,19 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   const moving = !!(game.input.x || game.input.y), face = game.face;
   add(p.x, p.y, () => {
     if (game.dodgeT > 0 || now - game.dashAt < 300) { at(p.x - face.x * 12, p.y - face.y * 12); box(-5, -3, 4, 3, '#b8ab95'); box(2, -5, 3, 3, '#d6ccb8'); }
-    hero(p.x, p.y, game.dodgeT > 0 ? '#ddd6c8' : TUNIC[s.mainClass], s.mainClass, s.weapon ?? '', moving, face.x - face.y < 0, game.input.attack, game.parryT > 0);
+    hero(p.x, p.y, game.dodgeT > 0 ? '#ddd6c8' : TUNIC[s.mainClass], s.mainClass, s.weapon ?? '', moving, face.x - face.y < 0, game.input.attack, game.parryT > 0, game.auraActive > 0);
   });
   game.peers.forEach((o) => {
     const cls = /Mage|Rogue/.exec(o.race)?.[0] ?? 'Warrior';
     add(o.x, o.y, () => hero(o.x, o.y, TUNIC[cls], cls, o.weapon, false, false, o.attacking, false));
   });
   if (s.companionState?.hp) { const c = game.pal; add(c.x, c.y, () => hero(c.x, c.y, '#c0628a', 'Warrior', 'Longsword', moving, face.x - face.y < 0, false, false)); }
-  list.sort((a, b) => a[0] - b[0]).forEach(([, fn]) => fn());
+  list.sort((a, b) => a[0] - b[0]).forEach(([, fn]) => { fn(); world(); });
 
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.font = "11px 'Pixelify Sans', monospace"; g.textAlign = 'center';
   const text = (x: number, y: number, lift: number, str: string, color: string): P => {
-    const [a, b] = iso(x, y), sx = Math.round(a * Z + ox), sy = Math.round(b * Z + oy - lift * Z);
+    const [a, b] = iso(x, y), sx = Math.round(a * Z + ox), sy = Math.round(b * Z + oy - lift * SZ);
     g.fillStyle = OUT; g.fillText(str, sx + 1, sy + 1); g.fillStyle = color; g.fillText(str, sx, sy);
     return [sx, sy];
   };
@@ -159,4 +171,19 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   for (const o of game.peers) { const [x, y] = text(o.x, o.y, 31, `${o.name} Lv${o.level}`, '#a7f3d0'); bar(x, y + 4, o.hp / (o.maxHp || 1), '#5fd068'); }
   game.fx = game.fx.filter((e) => now - e.at < 700);
   for (const e of game.fx) text(e.x, e.y, 22 + (now - e.at) / 40, e.text, '#fde047');
+}
+
+export function drawMinimap(game: Game, c: HTMLCanvasElement) {
+  const g = c.getContext('2d')!, z = game.zone, k = c.width / 640;
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = BIOMES[z.biome][0]; g.fillRect(0, 0, c.width, c.height);
+  const R = (x: number, y: number, rw: number, rh: number, col: string) => { g.fillStyle = col; g.fillRect(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(rw * k)), Math.max(1, Math.round(rh * k))); };
+  R(320, 0, 16, 640, '#6b5236'); R(0, 320, 640, 16, '#6b5236');
+  if (HUBS.includes(z.id)) R(32, 224, 352, 288, '#7b757d');
+  if (WATER.includes(z.id)) { R(0, 528, 640, 16, '#c2a878'); R(0, 544, 640, 96, '#2c7da0'); R(160, 528, 32, 112, '#8a5e38'); R(320, 528, 32, 112, '#8a5e38'); }
+  game.buildings.forEach((b) => R(b.x - b.w / 2, b.y - b.d / 2, b.w, b.d, b.roof));
+  const dot = (x: number, y: number, col: string, n = 3) => { g.fillStyle = col; g.fillRect(Math.round(x * k) - 1, Math.round(y * k) - 1, n, n); };
+  game.props.forEach((t) => dot(t.x, t.y, t.to ? '#22d3ee' : ['timber', 'vein', 'herb'].includes(t.kind) ? '#4ade80' : t.kind === 'water' ? '#60a5fa' : '#facc15'));
+  game.foes.forEach((f) => { if (f.hp > 0 && f.kind === 'goblin') dot(f.x, f.y, '#ef4444', f.boss ? 5 : 3); });
+  dot(game.s.position.x, game.s.position.y, '#ffffff', 4);
 }

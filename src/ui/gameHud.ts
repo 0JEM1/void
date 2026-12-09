@@ -1,4 +1,4 @@
-import { CLASSES, PRIMARY, classTitle, isWeapon, xpForLevel } from '../data/creationData';
+import { CLASSES, PRIMARY, STAT_TIP, classTitle, isWeapon, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
 import type { SlotId, Stat } from '../types/game';
@@ -8,6 +8,7 @@ import { sheet } from './load';
 import { net, toState } from '../services/network';
 import { openWorldMap } from './worldMapModal';
 import { openQuests } from './questModal';
+import { drawMinimap } from '../game/render';
 import { openFactions } from './factionModal';
 import { openBestiary } from './bestiaryModal';
 import { COMPANIONS } from '../data/factions';
@@ -22,12 +23,13 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   app.innerHTML = `<div class="hud top-2 left-2 w-52 text-left">
     <button class="btn w-full text-left" id="portrait"><span id="who"></span>${['hp', 'mp', 'aura', 'xp'].map((b) => `<span class="bar"><i id="${b}"></i></span>`).join('')}<small id="nums"></small></button>
     <div class="panel text-sm" id="pal">No Permanent Companion</div></div>
-  <div class="hud top-2 right-2 w-48 text-right">${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}<div id="clock"></div>${coop && net.room ? btn('room', `Room ${esc(net.room.code)} (copy)`) : ''}</div>
+  <div class="hud top-2 right-2 w-48 text-right"><canvas id="minimap" width="148" height="148" aria-label="Minimap"></canvas><div id="clock"></div>${coop && net.room ? btn('room', `Room ${esc(net.room.code)} (copy)`) : ''}</div>
   <div class="hud center"><div id="log" class="log" ${settings.combatLog ? '' : 'hidden'}></div><input id="chat" maxlength="120" placeholder="Press Enter to chat"></div>
   <div class="hud bottom-2 inset-x-2 flex flex-wrap items-end justify-between gap-2">
+    <div class="grid grid-cols-3 gap-1">${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
-    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
+    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
   const log = (m: string, always = false) => {
     if (!always && !settings.combatLog) return;
     const box = $('#log', app), line = document.createElement('div');
@@ -51,12 +53,13 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     });
     signal.addEventListener('abort', () => { off(); net.leave(); });
   }
+  click(app, '#minimap', () => act.m());
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, b: () => { release(); openBestiary(game); },
+    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), b: () => { release(); openBestiary(game); },
   };
-  ['z', 'x', 'c', 'v'].forEach((k, i) => (act[k] = () => game.skill(i)));
+  ['z', 'x', 'c', 't'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog')) return;
@@ -107,7 +110,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     };
     draw();
   };
-  const ids: Record<string, string> = { bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
+  const ids: Record<string, string> = { manifest: 'v', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => click(app, `#q${i}`, () => game.useItem(i)));
@@ -123,7 +126,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     body.append(extra);
     const draw = () => {
       const s = game.s;
-      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<p>${k.toUpperCase()}: ${s.stats[k] - s.bonusStats[k]} base + ${s.bonusStats[k]} bonus = ${s.stats[k]} <button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></p>`).join('')}
+      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<p title="${STAT_TIP[k]}">${k.toUpperCase()}: ${s.stats[k] - s.bonusStats[k]} base + ${s.bonusStats[k]} bonus = ${s.stats[k]} <button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></p>`).join('')}
       <h3>Weapon: ${esc(s.weapon ?? 'Unarmed')}</h3><button class="btn" data-equip="">Unequip (Unarmed)</button>${s.inventory.filter(isWeapon).map((w) => `<button class="btn" data-equip="${esc(w)}">Equip ${esc(w)}</button>`).join('')}
       <h3>Life skills</h3>${masteryRows(s.lifeSkills, LIFE_SKILLS)}<h3>Weapon disciplines</h3>${masteryRows(s.weaponMastery, DISCIPLINES)}
       <h3>Combat techniques</h3>${masteryRows(s.skillMastery, [...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))])}`;
@@ -154,6 +157,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
       net.send({ type: 'state', state: toState(game.s, { attacking: attackKey }) });
     }
     game.draw(g, canvas.width, canvas.height);
+    drawMinimap(game, $<HTMLCanvasElement>('#minimap', app));
     const s = game.s;
     const values = { hp: s.currentHp / s.stats.health, mp: s.currentMp / s.stats.mana, aura: s.currentAura / s.stats.aura, xp: s.xp / xpForLevel(s.level) };
     Object.entries(values).forEach(([id, v]) => ($(`#${id}`, app).style.width = `${Math.max(0, Math.min(1, v)) * 100}%`));
@@ -162,11 +166,13 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     set('pal', c && s.activeCompanionId ? `${COMPANIONS[s.activeCompanionId].name}, level ${c.level}, HP ${Math.ceil(c.hp)}/${c.maxHp}${c.hp ? '' : ' (down: rest)'}` : 'No Permanent Companion');
     const m = Math.floor(s.inGameMinutes) % 720;
     set('clock', `${game.zone.name}, ${Math.floor(m / 60) || 12}:${String(m % 60).padStart(2, '0')}`);
-    set('nums', `Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}, MP ${Math.floor(s.currentMp)}, Aura ${Math.floor(s.currentAura)}`);
-    s.skillSlots.forEach((k, i) => set(`s${i}`, k ? `${k.name} ${k.remainingCooldownMs ? Math.ceil(k.remainingCooldownMs / 1000) + 's' : `(${'ZXCV'[i]})`}` : 'Empty'));
+    set('nums', `Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}, MP ${Math.floor(s.currentMp)}, Stamina ${Math.floor(s.currentAura)}`);
+    s.skillSlots.forEach((k, i) => set(`s${i}`, k ? `${k.name} ${k.remainingCooldownMs ? Math.ceil(k.remainingCooldownMs / 1000) + 's' : `(${'ZXCT'[i]})`}` : 'Empty'));
     s.quickSlots.forEach((q, i) => set(`q${i}`, q ? `${q.name.split(' ')[1]} ${q.qty}` : String(i + 1)));
     set('use', game.context() ? `${game.context()} (E)` : 'Interact');
     set('heal', `Recover ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
+    const aura = s.unlockedAura === 'none' ? 'Locked (Req: Lv.50 Weapon Mastery)' : `Manifest ${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura (V)`;
+    set('manifest', game.auraActive > 0 ? `Aura ${Math.ceil(game.auraActive)}s` : game.auraCd > 0 && s.unlockedAura !== 'none' ? `Aura recovering ${Math.ceil(game.auraCd)}s` : aura);
     const art = CLASSES[s.mainClass].dash;
     set('fly', game.dashCd > 0 ? `${art} ${Math.ceil(game.dashCd)}s` : `${art} (F)`);
     requestAnimationFrame(frame);

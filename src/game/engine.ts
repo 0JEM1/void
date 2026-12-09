@@ -12,9 +12,9 @@ import type { SaveData } from '../types/game';
 type Kind = 'goblin' | 'dummy' | 'npc' | 'chest' | 'fire' | 'exit' | 'dungeon' | 'board' | 'timber' | 'vein' | 'water' | 'herb' | 'loom' | 'bench' | 'anvil';
 export interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number; hurt?: number }
 const make = (kind: Kind, x: number, y: number): Thing => ({ kind, x, y, hp: kind === 'goblin' ? 70 : 60, posture: 0, stagger: 0, wind: 0, cd: 0 });
-const SPOTS = [[312, 160], [160, 8], [8, 100], [168, 312], [312, 40], [60, 8]];
+const SPOTS = [[632, 320], [320, 8], [8, 200], [336, 632], [632, 80], [120, 8]];
 const COLORS: Record<Kind, string> = { goblin: '#6fa04a', dummy: '#b08850', npc: '#d9d2c3', chest: '#d9a441', fire: '#f06a2a', exit: '#7fe0ff', dungeon: '#3a1d52', board: '#8a6a3a', timber: '#5a8a3a', vein: '#8a8f9a', water: '#3a8ac0', herb: '#7ac07a', loom: '#c0a0d0', bench: '#a07040', anvil: '#555a66' };
-const NODES: [Kind, number, number][] = [['timber', 60, 50], ['vein', 285, 255], ['water', 88, 300], ['herb', 140, 70], ['loom', 180, 225], ['bench', 130, 230], ['anvil', 80, 235]];
+const NODES: [Kind, number, number][] = [['timber', 120, 100], ['vein', 570, 510], ['water', 176, 600], ['herb', 280, 140], ['loom', 360, 450], ['bench', 260, 460], ['anvil', 160, 470]];
 
 export class Game {
   foes: Thing[] = [];
@@ -60,6 +60,24 @@ export class Game {
   private ward = 0;
   private stable = 0;
   peers: CoopPlayer[] = [];
+  buildings: { x: number; y: number; w: number; d: number; roof: string }[] = [];
+  auraActive = 0; auraCd = 0;
+  solid(x: number, y: number) { return this.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 3 && Math.abs(y - b.y) < b.d / 2 + 3); }
+  private refreshAura() {
+    const s = this.s, best = Math.max(0, ...['Swordsmanship', 'Heavy Arms', 'Polearms', 'Daggers', 'Archery', 'Unarmed'].map((d) => s.weaponMastery[d]?.level ?? 0));
+    const next = best >= 75 ? 'proper' : best >= 50 ? 'basic' : 'none';
+    if (next !== 'none' && next !== s.unlockedAura) this.log(`${next === 'basic' ? 'Basic' : 'Proper'} Aura unlocked`);
+    s.unlockedAura = next;
+  }
+  /** V: manifest the physical-weapon Aura. */
+  manifestAura() {
+    const s = this.s;
+    if (s.unlockedAura === 'none') return this.log('Aura locked: reach level 50 in a physical weapon discipline');
+    if (this.auraActive > 0) return;
+    if (this.auraCd > 0) return this.log('Aura is recovering');
+    this.auraActive = s.unlockedAura === 'basic' ? 20 : s.stats.int * s.stats.con * (0.25 * s.stats.lck);
+    this.log(`${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura manifested for ${Math.round(this.auraActive)}s`);
+  }
   onHit: (h: CoopHit) => void = () => {};
   /** Apply a teammate's hit. Health only ever moves down, so late joiners catch up. */
   remoteHit(h: CoopHit) {
@@ -76,7 +94,7 @@ export class Game {
   private spawnBoss() {
     const e = bossIn(this.zone.id);
     if (!e || this.s.defeatedBosses.includes(e.id) || this.foes.some((f) => f.boss)) return false;
-    const boss = { ...make('goblin', 240, 150), name: e.name, boss: e.id, hp: e.hp, max: e.hp };
+    const boss = { ...make('goblin', 480, 300), name: e.name, boss: e.id, hp: e.hp, max: e.hp };
     this.foes.push(boss); this.record(boss);
     this.log(`${e.name} appears!`);
     return true;
@@ -95,7 +113,7 @@ export class Game {
     if (t.kind !== 'goblin') return false;
     const w = BESTIARY[this.foeId(t)]?.weakness, s = this.s;
     if (w === 'Parry') return t.stagger > 0;
-    if (w === 'Aura') return !spell && s.currentAura > 0;
+    if (w === 'Aura') return !spell && this.auraActive > 0;
     if (w === 'Spirit') return s.joinedGuild === 'clerics' || (spell && s.mainClass === 'Mage');
     return spell && s.elementalBranch === w;
   }
@@ -157,7 +175,7 @@ export class Game {
     const goal = foe ?? p, d = Math.hypot(goal.x - pal.x, goal.y - pal.y);
     if (d > 12) {
       const step = (id === 'adaon' ? 60 : 42) * dt;
-      pal.x += ((goal.x - pal.x) / d) * step; pal.y += ((goal.y - pal.y) / d) * step;
+      const nx = pal.x + ((goal.x - pal.x) / d) * step, ny = pal.y + ((goal.y - pal.y) / d) * step; if (!this.solid(nx, pal.y)) pal.x = nx; if (!this.solid(pal.x, ny)) pal.y = ny;
     } else if (foe && pal.cd <= 0) {
       pal.cd = id === 'adaon' ? 0.8 : 1.2;
       const bonus = (id === 'adaon' && Math.random() < 0.35) || (id === 'hirge' && UNDEAD.includes(this.zone.enemy));
@@ -171,44 +189,45 @@ export class Game {
   input = { x: 0, y: 0, attack: false };
   dashCd = 0; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
   private atk = 0; parryT = 0; private parryCd = 0; dodgeT = 0; face = { x: 1, y: 0 };
-  constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); }
+  constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); this.refreshAura(); }
   get zone() { return ZONES[this.s.currentZoneId] ?? ZONES.forest_road; }
   private get state() { return (this.s.zoneState[this.s.currentZoneId] ??= { dead: [], chest: false }); }
   loadZone(id: string) {
     const s = this.s, z = ZONES[id] ?? ZONES.forest_road;
     s.currentZoneId = z.id; s.continent = z.continent;
+    this.buildings = HUBS.includes(z.id) ? [{ x: 90, y: 230, w: 48, d: 36, roof: '#8a3b32' }, { x: 300, y: 230, w: 48, d: 36, roof: '#3f5c8a' }, { x: 70, y: 490, w: 48, d: 36, roof: '#6b5a2e' }, { x: 350, y: 360, w: 48, d: 36, roof: '#8a3b32' }] : [];
     if (!s.discoveredZones.includes(z.id)) s.discoveredZones.push(z.id);
     this.progress('reach_zone');
     if (respawnIn(s, z.id) === 0) {
       delete s.zoneState[z.id]; delete s.zoneTimers[z.id];
       this.log(`12 in-game hours have passed — enemies in ${z.name} have respawned.`);
     }
-    this.foes = [make('goblin', 240, 80), make('goblin', 265, 235), make('goblin', 250, 195), ...(['forest_road', 'lannegar', 'limgrave', 'ashina'].includes(z.id) ? [make('dummy', 80, 190)] : [])];
+    this.foes = [make('goblin', 480, 160), make('goblin', 530, 470), make('goblin', 500, 390), ...(['forest_road', 'lannegar', 'limgrave', 'ashina'].includes(z.id) ? [make('dummy', 160, 380)] : [])];
     if (z.tier && this.rep() <= -50) {
-      this.foes.push(...['Bounty Hunter', ...(HUBS.includes(z.id) ? ['Town Guard'] : [])].map((name, i) => ({ ...make('goblin', 200 + i * 20, 130), name, hp: 150 })));
+      this.foes.push(...['Bounty Hunter', ...(HUBS.includes(z.id) ? ['Town Guard'] : [])].map((name, i) => ({ ...make('goblin', 400 + i * 40, 260), name, hp: 150 })));
     }
     this.foes.forEach((f, i) => { if (f.kind === 'goblin') f.hp += z.tier * 20; f.max = f.hp; if (f.kind !== 'dummy' && this.state.dead.includes(i)) f.hp = 0; });
     this.foes.forEach((f) => { if (f.kind === 'goblin') this.record(f); });
     if (z.id !== 'sunken') this.spawnBoss(); // the Undermother waits behind the dungeon entrance
-    this.props = [...NODES.filter(([k]) => ['loom', 'bench', 'anvil'].includes(k) ? HUBS.includes(z.id) : k !== 'water' || WATER.includes(z.id)).map(([k, x, y]) => make(k, x, y)), ...(HUBS.includes(z.id) ? [make('board', 110, 130)] : []), make('npc', 40, 135), make('chest', 270, 40), make('fire', 65, 160), ...(z.tier >= 7 ? [make('dungeon', 130, 30)] : []),
+    this.props = [...NODES.filter(([k]) => ['loom', 'bench', 'anvil'].includes(k) ? HUBS.includes(z.id) : k !== 'water' || WATER.includes(z.id)).map(([k, x, y]) => make(k, x, y)), ...(HUBS.includes(z.id) ? [make('board', 220, 260)] : []), make('npc', 80, 270), make('chest', 540, 80), make('fire', 130, 320), ...(z.tier >= 7 ? [make('dungeon', 260, 60)] : []),
       ...z.exits.map((to, i) => ({ ...make('exit', SPOTS[i][0], SPOTS[i][1]), to }))];
   }
   travel(to: string) {
     const s = this.s, p = s.position, from = s.currentZoneId;
     if (from === 'forest_road' && !s.tutorialGraduated) {
-      p.x += (160 - p.x) * 0.1; p.y += (160 - p.y) * 0.1;
+      p.x += (320 - p.x) * 0.1; p.y += (320 - p.y) * 0.1;
       if (s.level < 3) return this.log('You must reach at least Level 3 before leaving A Forest Road.');
       return this.askGraduate();
     }
     const lock = Object.values(CATALOG).find((q) => q.unlocksZoneId === to && !s.completedQuests.includes(q.id));
     if (lock && !s.discoveredZones.includes(to)) {
-      p.x += (160 - p.x) * 0.1; p.y += (160 - p.y) * 0.1;
+      p.x += (320 - p.x) * 0.1; p.y += (320 - p.y) * 0.1;
       return this.log(`Sealed. Complete "${lock.title}" first.`);
     }
     if (this.state.dead.length || this.state.chest) s.zoneTimers[from] ??= Date.now();
     this.loadZone(to);
-    const gate = this.props.find((t) => t.to === from) ?? { x: 50, y: 160 };
-    p.x = gate.x + (160 - gate.x) * 0.12; p.y = gate.y + (160 - gate.y) * 0.12;
+    const gate = this.props.find((t) => t.to === from) ?? { x: 100, y: 320 };
+    p.x = gate.x + (320 - gate.x) * 0.12; p.y = gate.y + (320 - gate.y) * 0.12;
     this.log(`Entered ${this.zone.name}`);
   }
   graduate(skill: number) {
@@ -270,7 +289,7 @@ export class Game {
   }
   private practise(book: Record<string, Track>, key: string, xp: number) {
     const level = train(book, key, xp);
-    if (level) { this.log(`${key} mastery ${level}`); syncBonus(this.s); }
+    if (level) { this.log(`${key} mastery ${level}`); syncBonus(this.s); this.refreshAura(); }
   }
   spend(k: Stat) {
     const s = this.s;
@@ -302,8 +321,9 @@ export class Game {
     if (this.dashCd > 0) return;
     if (s[pool] < 15) return this.log(`Not enough power for ${CLASSES[cls].dash}`);
     s[pool] -= 15; this.dashCd = 6; this.dashAt = performance.now();
-    const step = cls === 'Mage' ? 40 : 28, clamp = (v: number) => Math.max(4, Math.min(316, v));
-    p.x = clamp(p.x + this.face.x * step); p.y = clamp(p.y + this.face.y * step);
+    const step = cls === 'Mage' ? 40 : 28, clamp = (v: number) => Math.max(4, Math.min(636, v));
+    const nx = clamp(p.x + this.face.x * step), ny = clamp(p.y + this.face.y * step);
+    if (!this.solid(nx, ny)) { p.x = nx; p.y = ny; }
     this.log(CLASSES[cls].dash);
     if (cls === 'Rogue') this.stealth = 1.5;
     if (cls !== 'Warrior') return;
@@ -379,7 +399,8 @@ export class Game {
   }
   update(dt: number) {
     const s = this.s, p = s.position;
-    this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt; this.stealth -= dt;
+    this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt;
+    if (this.auraActive > 0) { this.auraActive -= dt; if (this.auraActive <= 0) { this.auraCd = 60; this.log('Your aura fades'); } } else this.auraCd -= dt; this.stealth -= dt;
     s.skillSlots.forEach((k) => { if (k) k.remainingCooldownMs = Math.max(0, k.remainingCooldownMs - dt * 1000); });
     // screen direction to isometric world: up = northwest
     let x = this.input.y + this.input.x / 2, y = this.input.y - this.input.x / 2;
@@ -387,11 +408,12 @@ export class Game {
     if (len) this.face = { x: x / len, y: y / len };
     const agi = this.dodgeT > 0 ? 140 : len ? 30 + s.stats.agi * 1.5 : 0;
     const prevX = p.x, prevY = p.y;
-    p.x = Math.max(4, Math.min(316, p.x + this.face.x * agi * dt));
-    p.y = Math.max(4, Math.min(316, p.y + this.face.y * agi * dt));
+    const nx = Math.max(4, Math.min(636, p.x + this.face.x * agi * dt)), ny = Math.max(4, Math.min(636, p.y + this.face.y * agi * dt));
+    if (!this.solid(nx, p.y)) p.x = nx;
+    if (!this.solid(p.x, ny)) p.y = ny;
     // water blocks movement except along the two piers
-    if (WATER.includes(s.currentZoneId) && p.y > 272 && !((p.x >= 80 && p.x <= 96) || (p.x >= 160 && p.x <= 176))) {
-      if (prevY > 272) p.x = prevX; else p.y = prevY;
+    if (WATER.includes(s.currentZoneId) && p.y > 544 && !((p.x >= 160 && p.x <= 192) || (p.x >= 320 && p.x <= 352))) {
+      if (prevY > 544) p.x = prevX; else p.y = prevY;
     }
     s.inGameMinutes += (dt * 4) / 3;
     s.activeQuests = s.activeQuests.filter((q) => {
@@ -402,7 +424,7 @@ export class Game {
     if (respawnIn(s, s.currentZoneId) === 0) this.loadZone(s.currentZoneId);
     const gate = this.props.find((t) => t.to && this.dist(t) < 7);
     if (gate) return this.travel(gate.to!);
-    if (p.x > 192 && p.x < 208 && p.y > 48 && p.y < 64) s.currentHp -= 6 * dt; // thorn patch
+    if (p.x > 384 && p.x < 400 && p.y > 96 && p.y < 112) s.currentHp -= 6 * dt; // thorn patch
     s.currentAura = Math.min(s.stats.aura, s.currentAura + (2 + s.stats.con * 0.1) * dt);
     s.currentMp = Math.min(s.stats.mana, s.currentMp + (1 + s.stats.int * 0.1) * dt);
     if (this.input.attack && this.atk <= 0) {
@@ -413,6 +435,7 @@ export class Game {
         const d = disciplineOf(w), level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0;
         let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * s.weaponUpgradeLevel) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
         if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
+        if (this.auraActive > 0) dmg += s.stats.int * 0.75 + s.stats.wis * 0.75;
         const gain = t.kind === 'dummy' ? 4 : 8;
         this.practise(s.weaponMastery, d, gain);
         this.practise(s.skillMastery, 'Basic Strike', gain);
@@ -436,9 +459,9 @@ export class Game {
           if (f.posture >= (f.boss ? 200 : 100)) { f.posture = 0; f.stagger = 2.5; this.log('Enemy staggered'); }
         } else { this.struck(f); }
       } else if (d < (f.boss ? 20 : 14) && f.cd <= 0) f.wind = f.boss ? (f.hp < f.max! / 2 ? 0.6 : 1) : 0.7;
-      else if (d < (f.boss ? 45 : f.name ? 200 : s.joinedGuild === 'seventh_house' ? 40 : 55) && d >= 12) { f.x += ((p.x - f.x) / d) * 22 * dt; f.y += ((p.y - f.y) / d) * 22 * dt; }
+      else if (d < (f.boss ? 45 : f.name ? 200 : s.joinedGuild === 'seventh_house' ? 40 : 55) && d >= 12) { const nx = f.x + ((p.x - f.x) / d) * 22 * dt, ny = f.y + ((p.y - f.y) / d) * 22 * dt; if (!this.solid(nx, f.y)) f.x = nx; if (!this.solid(f.x, ny)) f.y = ny; }
     }
-    if (s.currentHp <= 0) { this.restore(); p.x = 50; p.y = 160; this.foes.forEach((e) => { if (e.boss && e.hp > 0) { e.hp = e.max!; e.posture = 0; } }); this.log('You fell and woke by the campfire'); }
+    if (s.currentHp <= 0) { this.restore(); p.x = 100; p.y = 320; this.foes.forEach((e) => { if (e.boss && e.hp > 0) { e.hp = e.max!; e.posture = 0; } }); this.log('You fell and woke by the campfire'); }
   }
   draw(g: CanvasRenderingContext2D, w: number, h: number) { render(this, g, w, h); }
 }

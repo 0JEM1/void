@@ -1,4 +1,4 @@
-import { CLASSES, ELEMENTS, PRIMARY, TALENTS, classBonus, computeStats } from '../data/creationData';
+import { CLASSES, ELEMENTS, PRIMARY, TALENTS, STAT_TIP, classBonus, computeStats } from '../data/creationData';
 import { getProfile, getSave, writeSave } from '../services/storage';
 import { SLOTS, type MainClass, type NewSave, type Primary, type SlotId } from '../types/game';
 import { click, esc } from './dom';
@@ -26,7 +26,7 @@ export function showCharacterCreation(app: HTMLElement, back: () => void, play: 
         <div class="grid grid-cols-2 gap-2">${Object.entries(TALENTS[mainClass]).map(([t, e]) => opt('talent', t, picked.includes(t), `${t}<br><small>${e}</small>`)).join('')}</div>
         <label class="block">Wildcard <select id="wild" class="btn"><option value="">Choose one</option>${all.filter((t) => !picked.includes(t)).map((t) => `<option ${t === wild ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <h2>Stat points left: ${left()} (unspent points are kept)</h2>
-        ${PRIMARY.map((k) => `<div class="flex items-center gap-2"><span class="flex-1">${k.toUpperCase()}: ${10 + spent[k]} + ${bonus[k]} = ${10 + spent[k] + bonus[k]}</span>${opt('sub', k, false, '−', !spent[k])}${opt('add', k, false, '+', !left())}</div>`).join('')}
+        ${PRIMARY.map((k) => `<div class="flex items-center gap-2"><span class="flex-1" title="${STAT_TIP[k]}">${k.toUpperCase()}: ${10 + spent[k]} + ${bonus[k]} = ${10 + spent[k] + bonus[k]}</span>${opt('sub', k, false, '−', !spent[k])}${opt('add', k, false, '+', !left())}</div>`).join('')}
         <label class="block">Save to <select id="slot" class="btn">${SLOTS.map((s) => `<option value="${s}" ${s === slot ? 'selected' : ''}>${s === 'quick' ? 'Quicksave' : `Slot ${s.slice(-1)}`} (${esc(getSave(s)?.name ?? 'empty')})</option>`).join('')}</select></label>
         ${opt('forge', '', false, confirm ? 'Overwrite this save' : 'FORGE VESSEL &amp; ENTER A FOREST ROAD')}`;
     app.innerHTML = `<h1 class="text-3xl">Forge your vessel</h1><div class="flex gap-2">${['Class', 'Talents and stats'].map((l, i) => opt('step', String(i + 1), step === i + 1, l)).join('')}</div>
