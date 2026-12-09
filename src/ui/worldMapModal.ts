@@ -17,9 +17,9 @@ export function openWorldMap(game: Game) {
     click(body, '[data-sail]', (el) => { dialog.close(); game.travel(el.dataset.sail!); });
     if (tab !== 'local') return;
     const g = $<HTMLCanvasElement>('canvas', body).getContext('2d')!;
-    const iso = (x: number, y: number) => [120 + (x - y) * 0.7, 12 + (x + y) * 0.36] as const;
+    const iso = (x: number, y: number) => [120 + (x - y) * 0.35, 12 + (x + y) * 0.18] as const;
     g.strokeStyle = '#6b5a8e';
-    g.beginPath(); [[0, 0], [160, 0], [160, 160], [0, 160], [0, 0]].forEach(([x, y]) => g.lineTo(...iso(x, y))); g.stroke();
+    g.beginPath(); [[0, 0], [320, 0], [320, 320], [0, 320], [0, 0]].forEach(([x, y]) => g.lineTo(...iso(x, y))); g.stroke();
     g.font = '8px monospace';
     for (const t of [...game.props, ...game.foes.filter((f) => f.hp > 0)]) {
       const [x, y] = iso(t.x, t.y);

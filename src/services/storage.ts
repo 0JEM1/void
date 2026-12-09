@@ -30,7 +30,7 @@ function live(s: NewSave): LiveState {
     townHallBoard: {}, tutorialBonusStats: { str: n, agi: n, int: n }, currentHp: s.stats.health, currentMp: s.stats.mana, currentAura: s.stats.aura, recoveryCharges: 3, maxRecoveryCharges: 3,
     quickSlots: [{ name: 'Health Potion', qty: 3 }, { name: 'Mana Pill', qty: 2 }, { name: 'Qi Stone', qty: 2 }, null, null],
     skillSlots: [...own, skill('Sweeping Arc', 'area', 6, 0, 15), null], inventory: s.weapon ? [s.weapon] : [],
-    position: { x: 40, y: 80 }, chestOpened: false,
+    position: { x: 50, y: 160 }, chestOpened: false,
     currentZoneId: 'forest_road', discoveredZones: ['forest_road'], tutorialGraduated: false, zoneTimers: {}, zoneState: {}, inGameMinutes: 0 };
 }
 /** Older saves are filled with safe defaults. */

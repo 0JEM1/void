@@ -147,7 +147,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     game.input.attack = attackKey;
     if (document.querySelector('dialog')) for (const k in game.s.zoneTimers) game.s.zoneTimers[k] += gap; // paused
     else game.update(dt);
-    canvas.width = Math.ceil(innerWidth / 3); canvas.height = Math.ceil(innerHeight / 3);
+    canvas.width = innerWidth; canvas.height = innerHeight; g.imageSmoothingEnabled = false;
     game.peers = (coop && net.room?.players.filter((p) => p.id !== net.id && p.zoneId === game.s.currentZoneId)) || [];
     if (coop && now - sent >= 66) {
       sent = now;
