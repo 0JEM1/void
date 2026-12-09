@@ -22,6 +22,7 @@ export type ActiveQuest = QuestDefinition & { progress: number; expiresAtInGameM
 export type GuildId = 'warriors' | 'wizards' | 'clerics' | 'seventh_house';
 export type CompanionId = 'grissenda' | 'hirge' | 'adaon';
 export interface LiveState {
+  weaponUpgrades: Record<string, number>;
   unlockedAura: 'none' | 'basic' | 'proper';
   bonusStats: Record<Primary, number>; lifeSkills: Record<LifeSkill, Track>;
   mainClass: MainClass; subClass: SubClassId | null; weaponMastery: Record<string, Track>; skillMastery: Record<string, Track>; unlockedHiddenClasses: HiddenClass[];

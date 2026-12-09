@@ -35,8 +35,10 @@ export class Game {
     const s = this.s;
     if (Object.entries(r.needs).some(([m, n]) => (s.materials[m] ?? 0) < n)) return;
     if (r.name === 'Reinforce +1') {
-      if (!s.weapon || s.weaponUpgradeLevel >= 5) return this.log('Nothing to reinforce');
-      s.weaponUpgradeLevel++;
+      const w = s.weapon, up = w ? s.weaponUpgrades[w] ?? 0 : 0;
+      if (!w || up >= 5) return this.log(w ? `${w} is already at +5` : 'Equip a weapon to reinforce it');
+      s.weaponUpgrades[w] = up + 1;
+      this.log(`Reinforced ${w} to +${up + 1}`);
     } else if (r.name in CONSUMABLES) {
       const name = r.name as QuickSlotItem['name'], q = s.quickSlots;
       let i = q.findIndex((x) => x?.name === name);
@@ -433,7 +435,7 @@ export class Game {
       if (t) {
         this.atk = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008);
         const d = disciplineOf(w), level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0;
-        let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * s.weaponUpgradeLevel) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
+        let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
         if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
         if (this.auraActive > 0) dmg += s.stats.int * 0.75 + s.stats.wis * 0.75;
         const gain = t.kind === 'dummy' ? 4 : 8;

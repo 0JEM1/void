@@ -26,13 +26,13 @@ const ITEM_TIPS: Record<string, string> = {
   'Beast Hide': 'Monster drop', 'Spirit Ash': 'Monster drop. Used for Drana Stabilizers', 'Rune Fragment': 'Monster drop. Brews Mana Pills', 'Dragon Scale': 'Dragon and boss drop. Forges the Dragonscale Aegis', 'Void Core': 'Boss drop. Forges the Voidsteel Blade',
 };
 function weaponTip(g: Game, w: string) {
-  const s = g.s, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
+  const s = g.s, upg = s.weaponUpgrades[w] ?? 0, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
   const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
-  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * s.weaponUpgradeLevel) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * lvl) * (match ? 1.25 : 1);
+  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * upg) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * lvl) * (match ? 1.25 : 1);
   const aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
-  return [w || 'Unarmed', `Discipline: ${d}`,
+  return [w ? `${w} +${upg}` : 'Unarmed', `Discipline: ${d}`,
     `Damage per hit: ${base.toFixed(1)}${g.auraActive > 0 ? ` + ${aura.toFixed(1)} Aura = ${(base + aura).toFixed(1)}` : ` (${(base + aura).toFixed(1)} with Aura)`}`,
-    w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${s.weaponUpgradeLevel}` : 'Unarmed: scales with STR + 0.5x AGI',
+    w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${upg} (+${upg * 15}% damage)` : 'Unarmed: scales with STR + 0.5x AGI',
     `Mastery level ${lvl}: +${lvl * 4}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
     ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'].join('\n');
 }
@@ -94,7 +94,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   <div class="hud top-2 right-2 w-48 text-right"><canvas id="minimap" width="148" height="148" aria-label="Minimap"></canvas><div id="clock"></div>${coop && net.room ? btn('room', `Room ${esc(net.room.code)} (copy)`) : ''}</div>
   <div class="hud center"><div id="log" class="log" ${settings.combatLog ? '' : 'hidden'}></div><input id="chat" maxlength="120" placeholder="Press Enter to chat"></div>
   <div class="hud bottom-2 inset-x-2 flex flex-wrap items-end justify-between gap-2">
-    <div class="grid grid-cols-3 gap-1">${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
+    <div class="grid grid-cols-3 gap-1">${btn('inventory', 'Inventory (I)')} ${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
     <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (K)')}${btn('dodge', 'Dodge')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
@@ -125,11 +125,13 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), b: () => { release(); openBestiary(game); },
+    ' ': () => game.dodge(), k: () => game.parry(), f: () => game.dashArt(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), p: () => openSheet(), i: () => openInventory(), b: () => { release(); openBestiary(game); },
   };
   ['z', 'x', 'c', 't'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
   addEventListener('keydown', (e) => {
+    const open = document.querySelector<HTMLDialogElement>('dialog[open]'), key = e.key.toLowerCase();
+    if (open && ((open.dataset.panel === 'sheet' && key === 'p') || (open.dataset.panel === 'inv' && key === 'i'))) { e.preventDefault(); open.close(); }
     if (document.querySelector('dialog')) return;
     if (e.target === chat) {
       const text = chat.value.trim();
@@ -178,51 +180,65 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     };
     draw();
   };
-  const ids: Record<string, string> = { manifest: 'v', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
+  const ids: Record<string, string> = { manifest: 'v', inventory: 'i', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'f', parry: 'k', dodge: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => click(app, `#q${i}`, () => game.useItem(i)));
   click(app, '#quick', () => log(persist('quick') ? 'Quicksaved' : 'Could not save'));
   click(app, '#leave', () => { persist(slot); stop.abort(); document.body.classList.remove('game'); dispatchEvent(new Event('resize')); exit(); });
-  click(app, '#portrait', () => {
+  const chip = (name: string, label = name) => `<span class="chip" data-tip="${esc(tipFor(game, name))}">${esc(label)}</span>`;
+  const row = (book: Record<string, Track>, k: string) => {
+    const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = 50 * (t.level + 1);
+    return `<div class="text-sm" data-tip="${esc(`${k}\nLevel ${t.level}, XP ${t.xp}/${need}\n${link ? `Every 2 levels: +1 bonus ${link}` : 'Each level: +4% efficiency'}`)}">${esc(k)}${link ? ` (${link})` : ''}: Lv ${t.level}<progress class="w-full" max="${need}" value="${t.xp}"></progress></div>`;
+  };
+  const grid = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
+  const sheetHtml = () => {
+    const s = game.s, c = CLASSES[s.mainClass], x = s.stats;
+    const ready = s.xp >= xpForLevel(s.level) && (s.tutorialGraduated || s.level < 5);
+    return `<section class="sheet-card text-center space-y-1">
+      <h3 class="text-xl">${esc(s.name)}</h3><p>${esc(classTitle(s))}</p>
+      <p><b>${esc(s.dranaAffinity ?? c.power)}</b>: ${esc(c.manifest)}</p>
+      <p>Aura: ${{ none: 'None (unlocks at weapon mastery 50)', basic: 'Basic Aura', proper: 'Proper Aura' }[s.unlockedAura]}</p>
+      <p>Talents: ${esc(s.talents.join(', ') || 'None')}</p>
+      <p>Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}/${x.health}, MP ${Math.floor(s.currentMp)}/${x.mana}, Stamina ${Math.floor(s.currentAura)}/${x.aura}</p>
+      <div class="flex gap-2 justify-center flex-wrap">${ready ? '<button class="btn" id="up">Level up</button>' : ''}<button class="btn" id="log-open">Quest Journal (L)</button><button class="btn" id="to-inv">Inventory (I)</button></div></section>
+    <section class="sheet-card space-y-1"><h3>Attributes</h3><p class="chip">Unspent stat points: ${s.skillPoints}</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">${PRIMARY.map((k) => `<div class="flex items-center gap-2" data-tip="${esc(statTip(game, k))}"><b class="w-12">${k.toUpperCase()}</b><span class="flex-1">${x[k] - s.bonusStats[k]} + ${s.bonusStats[k]} = <b>${x[k]}</b></span><button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></div>`).join('')}</div></section>
+    <section class="sheet-card space-y-2"><h3>Life skills</h3><div class="${grid}">${LIFE_SKILLS.map((k) => row(s.lifeSkills, k)).join('')}</div>
+      <h3>Weapon disciplines</h3><div class="${grid}">${DISCIPLINES.map((k) => row(s.weaponMastery, k)).join('')}</div>
+      <h3>Combat techniques</h3><div class="${grid}">${[...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))].map((k) => row(s.skillMastery, k)).join('')}</div></section>`;
+  };
+  const invHtml = () => {
+    const s = game.s, eq = s.weapon, upg = (w: string) => s.weaponUpgrades[w] ?? 0;
+    return `<section class="sheet-card flex flex-wrap items-center justify-between gap-2"><span>Gold ${s.gold}</span>
+      <span data-tip="${esc(tipFor(game, eq ?? ''))}">Equipped: <b>${esc(eq ?? 'Unarmed')}</b> <span class="chip">${eq ? `+${upg(eq)}` : 'Unarmed'}</span></span><button class="btn" id="to-sheet">Character Sheet (P)</button></section>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <section class="sheet-card space-y-2"><h3>Active loadout and weapons</h3>
+        <button class="btn" data-equip="" ${eq ? '' : 'disabled'}>Unequip (Unarmed)</button>
+        <div class="grid gap-1">${s.inventory.filter(isWeapon).map((w) => `<div class="flex items-center gap-2" data-tip="${esc(tipFor(game, w))}"><span class="flex-1">${esc(w)} <span class="chip">+${upg(w)}</span></span><button class="btn" data-equip="${esc(w)}" ${w === eq ? 'disabled' : ''}>${w === eq ? 'Equipped' : 'Equip'}</button></div>`).join('') || 'No weapons yet'}</div></section>
+      <section class="sheet-card space-y-2"><h3>Gear and armor</h3><div class="flex flex-wrap gap-1">${s.inventory.filter((i) => !isWeapon(i)).map((i) => chip(i)).join('') || 'None'}</div><p class="text-sm opacity-70">More gear slots will appear here.</p></section>
+      <section class="sheet-card space-y-2"><h3>Consumables</h3><div class="grid gap-1">${s.quickSlots.map((q, i) => (q && q.qty ? `<div class="flex items-center gap-2" data-tip="${esc(tipFor(game, q.name))}"><span class="flex-1">${esc(q.name)} x${q.qty}</span><button class="btn" data-use="${i}">Use</button></div>` : '')).join('') || 'None'}</div></section>
+      <section class="sheet-card space-y-2"><h3>Materials</h3><div class="flex flex-wrap gap-1">${Object.entries(s.materials).filter(([, n]) => n > 0).map(([m, n]) => chip(m, `${m} x${n}`)).join('') || 'None'}</div></section></div>`;
+  };
+  const openPanel = (id: string, title: string, html: () => string, wire: (body: HTMLElement, dialog: HTMLDialogElement, render: () => void) => void) => {
     release();
-    const { dialog, body } = modal('Character sheet');
-    dialog.classList.add('max-w-4xl', 'wide');
-    const render = () => {
-      const s = game.s, c = CLASSES[s.mainClass], x = s.stats;
-      const ready = s.xp >= xpForLevel(s.level) && (s.tutorialGraduated || s.level < 5);
-      const chip = (name: string, label = name) => `<span class="chip" data-tip="${esc(tipFor(game, name))}">${esc(label)}</span>`;
-      const row = (book: Record<string, Track>, k: string) => {
-        const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = 50 * (t.level + 1);
-        return `<div class="text-sm" data-tip="${esc(`${k}\nLevel ${t.level}, XP ${t.xp}/${need}\n${link ? `Every 2 levels: +1 bonus ${link}` : 'Each level: +4% efficiency'}`)}">${esc(k)}${link ? ` (${link})` : ''}: Lv ${t.level}<progress class="w-full" max="${need}" value="${t.xp}"></progress></div>`;
-      };
-      const weapons = s.inventory.filter(isWeapon), grid = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
-      body.innerHTML = `<section class="sheet-card text-center space-y-1">
-        <h3 class="text-xl">${esc(s.name)}</h3><p>${esc(classTitle(s))}</p>
-        <p><b>${esc(s.dranaAffinity ?? c.power)}</b>: ${esc(c.manifest)}</p>
-        <p>Aura: ${{ none: 'None (unlocks at weapon mastery 50)', basic: 'Basic Aura', proper: 'Proper Aura' }[s.unlockedAura]}</p>
-        <p>Talents: ${esc(s.talents.join(', ') || 'None')}</p>
-        <p>Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}/${x.health}, MP ${Math.floor(s.currentMp)}/${x.mana}, Stamina ${Math.floor(s.currentAura)}/${x.aura}</p>
-        <div class="flex gap-2 justify-center">${ready ? '<button class="btn" id="up">Level up</button>' : ''}<button class="btn" id="log-open">Quest journal</button></div></section>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section class="sheet-card space-y-1"><h3>Attributes</h3><p class="chip">Unspent stat points: ${s.skillPoints}</p>
-          ${PRIMARY.map((k) => `<div class="flex items-center gap-2" data-tip="${esc(statTip(game, k))}"><b class="w-12">${k.toUpperCase()}</b><span class="flex-1">${x[k] - s.bonusStats[k]} + ${s.bonusStats[k]} = <b>${x[k]}</b></span><button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></div>`).join('')}</section>
-        <section class="sheet-card space-y-2"><h3>Equipment</h3>
-          <div data-tip="${esc(tipFor(game, s.weapon ?? ''))}">Equipped: <b>${esc(s.weapon ?? 'Unarmed')}</b></div>
-          <div class="flex flex-wrap gap-1"><button class="btn" data-equip="" ${s.weapon ? '' : 'disabled'}>Unequip (Unarmed)</button>${weapons.map((w) => `<button class="btn" data-equip="${esc(w)}" data-tip="${esc(tipFor(game, w))}" ${w === s.weapon ? 'disabled' : ''}>Equip ${esc(w)}</button>`).join('')}</div>
-          <h3>Gear</h3><div class="flex flex-wrap gap-1">${s.inventory.filter((i) => !isWeapon(i)).map((i) => chip(i)).join('') || 'None'}</div>
-          <h3>Consumables</h3><div class="flex flex-wrap gap-1">${s.quickSlots.flatMap((q) => (q && q.qty ? [chip(q.name, `${q.name} x${q.qty}`)] : [])).join('') || 'None'}</div>
-          <h3>Materials</h3><div class="flex flex-wrap gap-1">${Object.entries(s.materials).filter(([, n]) => n > 0).map(([m, n]) => chip(m, `${m} x${n}`)).join('') || 'None'}</div></section></div>
-      <section class="sheet-card space-y-2"><h3>Life skills</h3><div class="${grid}">${LIFE_SKILLS.map((k) => row(s.lifeSkills, k)).join('')}</div>
-        <h3>Weapon disciplines</h3><div class="${grid}">${DISCIPLINES.map((k) => row(s.weaponMastery, k)).join('')}</div>
-        <h3>Combat techniques</h3><div class="${grid}">${[...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))].map((k) => row(s.skillMastery, k)).join('')}</div></section>`;
-      click(body, '#up', () => { game.levelUp(); render(); });
-      click(body, '#log-open', () => { dialog.close(); openQuests(game); });
-      click(body, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); render(); });
-      click(body, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); render(); });
-    };
+    const { dialog, body } = modal(title);
+    dialog.classList.add('max-w-4xl', 'wide'); dialog.dataset.panel = id;
+    const render = () => { body.innerHTML = html(); wire(body, dialog, render); };
     render();
+  };
+  const openSheet = () => openPanel('sheet', 'Character Sheet (P)', sheetHtml, (body, dialog, render) => {
+    click(body, '#up', () => { game.levelUp(); render(); });
+    click(body, '#log-open', () => { dialog.close(); openQuests(game); });
+    click(body, '#to-inv', () => { dialog.close(); openInventory(); });
+    click(body, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); render(); });
   });
+  const openInventory = () => openPanel('inv', 'Inventory and Equipment (I)', invHtml, (body, dialog, render) => {
+    click(body, '#to-sheet', () => { dialog.close(); openSheet(); });
+    click(body, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); render(); });
+    click(body, '[data-use]', (el) => { game.useItem(+el.dataset.use!); render(); });
+  });
+  click(app, '#portrait', openSheet);
   const set = (id: string, text: string) => { const el = $(`#${id}`, app); if (el.textContent !== text) el.textContent = text; };
   let sent = 0;
   let last = performance.now();
