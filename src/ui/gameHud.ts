@@ -1,8 +1,8 @@
-import { CLASSES, PRIMARY, STAT_TIP, classTitle, isWeapon, xpForLevel } from '../data/creationData';
+import { CLASSES, PRIMARY, STAT_TIP, classBonus, classTitle, disciplineOf, hasAffinity, isWeapon, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
-import type { SlotId, Stat } from '../types/game';
-import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES, masteryRows } from '../systems/masterySystem';
+import type { Primary, SlotId, Stat, Track } from '../types/game';
+import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES } from '../systems/masterySystem';
 import { $, click, esc, modal } from './dom';
 import { sheet } from './load';
 import { net, toState } from '../services/network';
@@ -13,10 +13,78 @@ import { openFactions } from './factionModal';
 import { openBestiary } from './bestiaryModal';
 import { COMPANIONS } from '../data/factions';
 
+const LINK: Record<string, string> = {
+  Cook: 'WIS', Woodcutter: 'STR', Angler: 'LCK', Tailor: 'AGI', Miner: 'CON', Alchemist: 'INT', Carpenter: 'STR', Blacksmith: 'STR',
+  Swordsmanship: 'STR', 'Heavy Arms': 'STR', Polearms: 'STR', Daggers: 'AGI', Archery: 'AGI', Unarmed: 'AGI', Spellcraft: 'INT', 'Parry & Deflect': 'CON', 'Evasive Step': 'AGI',
+};
+const GEAR_TIPS: [string, string][] = [['Traveler Cloak', '+1 AGI and +1 CON while you own it'], ['Wooden Shield', '+2 CON while you own it'], ['Guard Cloak', '+15 max HP'], ['Relic Blade', '+4 STR'], ['Relic Mail', '+30 max HP'], ['Dragonscale Aegis', '+40 max HP'], ['Voidsteel Blade', '+6 STR']];
+const ITEM_TIPS: Record<string, string> = {
+  'Health Potion': 'Restores 50 HP', 'Mana Pill': 'Restores 50 MP', 'Qi Stone': 'Restores 30 Stamina', 'Drana Stabilizer': 'Restores 30 MP and 30 Stamina',
+  'Spiced Fish': 'Restores 40 HP and 10 MP', 'Trail Ration': 'Restores 15 HP and 30 Stamina',
+  Timber: 'Woodcutter. Used by Carpenter, Blacksmith and Tailor', 'Iron Ore': 'Miner. Used by Blacksmith', 'Fresh Fish': 'Angler. Cooked at a campfire', 'Wild Herbs': 'Herb stations. Used by Alchemist and Cook',
+  'Flax Cloth': 'Sometimes found with herbs. Used by Tailor', 'Goblin Ear': 'Monster drop. Brews a Health Potion', 'Iron Scrap': 'Monster drop. Makes Qi Stones and weapon upgrades',
+  'Beast Hide': 'Monster drop', 'Spirit Ash': 'Monster drop. Used for Drana Stabilizers', 'Rune Fragment': 'Monster drop. Brews Mana Pills', 'Dragon Scale': 'Dragon and boss drop. Forges the Dragonscale Aegis', 'Void Core': 'Boss drop. Forges the Voidsteel Blade',
+};
+function weaponTip(g: Game, w: string) {
+  const s = g.s, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
+  const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
+  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * s.weaponUpgradeLevel) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.04 * lvl) * (match ? 1.25 : 1);
+  const aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
+  return [w || 'Unarmed', `Discipline: ${d}`,
+    `Damage per hit: ${base.toFixed(1)}${g.auraActive > 0 ? ` + ${aura.toFixed(1)} Aura = ${(base + aura).toFixed(1)}` : ` (${(base + aura).toFixed(1)} with Aura)`}`,
+    w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${s.weaponUpgradeLevel}` : 'Unarmed: scales with STR + 0.5x AGI',
+    `Mastery level ${lvl}: +${lvl * 4}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
+    ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'].join('\n');
+}
+function tipFor(g: Game, name: string) {
+  if (!name || isWeapon(name)) return weaponTip(g, name);
+  const gear = GEAR_TIPS.find(([k]) => name.endsWith(k));
+  if (gear) return `${name}\nGear\n${gear[1]}`;
+  return `${name}\n${ITEM_TIPS[name] ?? 'Item'}`;
+}
+function statTip(g: Game, k: Primary) {
+  const x = g.s.stats, bonus = g.s.bonusStats[k], cls = classBonus(g.s.mainClass)[k];
+  const aura = x.int * 0.75 + x.wis * 0.75, proper = x.int * x.con * (0.25 * x.lck);
+  const more: Record<Primary, string> = {
+    str: `Unarmed damage ${(x.str + x.agi * 0.5).toFixed(1)}`,
+    agi: `Move speed ${(30 + x.agi * 1.5).toFixed(0)}/s. Attack every ${Math.max(0.3, 0.55 - (x.agi - 10) * 0.008).toFixed(2)}s. Dodge ${(x.agi * 0.4 + x.lck * 0.2).toFixed(1)}%`,
+    con: `Stamina regen ${(2 + x.con * 0.1).toFixed(1)}/s. Proper Aura lasts ${proper.toFixed(0)}s (INT x CON x 0.25 x LCK)`,
+    int: `MP regen ${(1 + x.int * 0.1).toFixed(1)}/s. Aura bonus damage ${aura.toFixed(1)} (INT x 0.75 + WIS x 0.75). Proper Aura lasts ${proper.toFixed(0)}s`,
+    wis: `Healing power +${(x.wis - 10) * 2}%. Aura bonus damage ${aura.toFixed(1)} (INT x 0.75 + WIS x 0.75)`,
+    lck: `Critical chance ${(x.lck * 0.5).toFixed(1)}%, rare drops +${x.lck}%, dodge. Proper Aura lasts ${proper.toFixed(0)}s`,
+  };
+  return [`${k.toUpperCase()}: ${x[k]}`, `Base ${x[k] - bonus} + Bonus ${bonus} (class ${cls}, mastery and gear ${bonus - cls}) = ${x[k]}`, STAT_TIP[k], more[k]].join('\n');
+}
+let tip: HTMLElement | undefined;
+function installTip() {
+  if (tip) return;
+  const el = (tip = document.createElement('div'));
+  el.id = 'void-tip'; el.className = 'pointer-events-none fixed z-50'; el.hidden = true;
+  let cur: HTMLElement | null = null;
+  const hide = () => { cur = null; el.hidden = true; };
+  const move = (e: PointerEvent) => {
+    const t = (e.target as Element).closest<HTMLElement>('[data-tip]');
+    if (!t?.dataset.tip) return hide();
+    if (t !== cur || el.hidden) {
+      cur = t;
+      const [title, ...rest] = t.dataset.tip.split('\n');
+      el.innerHTML = `<b>${esc(title)}</b>${rest.map((l) => `<div>${esc(l)}</div>`).join('')}`;
+      (document.querySelector('dialog[open]') ?? document.body).append(el); // a modal sits above everything else
+      el.hidden = false;
+    }
+    el.style.left = `${Math.max(4, Math.min(e.clientX + 14, innerWidth - el.offsetWidth - 8))}px`;
+    el.style.top = `${Math.max(4, Math.min(e.clientY + 14, innerHeight - el.offsetHeight - 8))}px`;
+  };
+  document.addEventListener('pointerover', move);
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerdown', move);
+}
+
 export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop = false) {
   const save = getSave(slot);
   if (!save) return exit();
   const settings = getSettings();
+  installTip();
   const btn = (id: string, label = '') => `<button class="btn" id="${id}">${label}</button>`;
   const dirs = [[-1, -1, 'W'], [0, -1, 'NW'], [1, -1, 'N'], [-1, 0, 'SW'], [0, 0, ''], [1, 0, 'NE'], [-1, 1, 'S'], [0, 1, 'SE'], [1, 1, 'E']];
   document.body.classList.add('game');
@@ -104,7 +172,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     const { body } = modal(skill);
     const draw = () => {
       const have = game.s.materials, recipes = CRAFTS[skill] ?? [];
-      body.innerHTML = `<p class="text-sm">${Object.entries(have).filter(([, n]) => n > 0).map(([m, n]) => `${m} x${n}`).join(', ') || 'No materials yet.'}</p>${skill === 'Alchemist' ? '<button class="btn w-full" data-gather>Gather herbs</button>' : ''}${recipes.map((r, i) => `<button class="btn w-full" data-make="${i}" ${Object.entries(r.needs).every(([m, n]) => (have[m] ?? 0) >= n) ? '' : 'disabled'}>${r.name}<br><small>${Object.entries(r.needs).map(([m, n]) => `${n} ${m}`).join(', ')}</small></button>`).join('')}`;
+      body.innerHTML = `<p class="text-sm">${Object.entries(have).filter(([, n]) => n > 0).map(([m, n]) => `${m} x${n}`).join(', ') || 'No materials yet.'}</p>${skill === 'Alchemist' ? '<button class="btn w-full" data-gather>Gather herbs</button>' : ''}${recipes.map((r, i) => `<button class="btn w-full" data-make="${i}" data-tip="${esc(tipFor(game, r.name))}" ${Object.entries(r.needs).every(([m, n]) => (have[m] ?? 0) >= n) ? '' : 'disabled'}>${r.name}<br><small>${Object.entries(r.needs).map(([m, n]) => `${n} ${m}`).join(', ')}</small></button>`).join('')}`;
       click(body, '[data-gather]', () => { game.gather(skill, 'Wild Herbs'); draw(); });
       click(body, '[data-make]', (el) => { game.craft(skill, recipes[+el.dataset.make!]); draw(); });
     };
@@ -119,22 +187,41 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#portrait', () => {
     release();
     const { dialog, body } = modal('Character sheet');
-    const ready = game.s.xp >= xpForLevel(game.s.level);
-    body.innerHTML = `${sheet(game.s)}<p>Inventory: ${esc(game.s.inventory.join(', '))}</p>${ready ? '<button class="btn" id="up">Level up</button>' : ''}<p>Gold: ${game.s.gold}</p><button class="btn" id="log-open">Quest journal</button>`;
-    click(body, '#up', () => { game.levelUp(); dialog.close(); });
-    const extra = document.createElement('div');
-    body.append(extra);
-    const draw = () => {
-      const s = game.s;
-      extra.innerHTML = `<h3>Stat points: ${s.skillPoints}</h3>${PRIMARY.map((k) => `<p title="${STAT_TIP[k]}">${k.toUpperCase()}: ${s.stats[k] - s.bonusStats[k]} base + ${s.bonusStats[k]} bonus = ${s.stats[k]} <button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></p>`).join('')}
-      <h3>Weapon: ${esc(s.weapon ?? 'Unarmed')}</h3><button class="btn" data-equip="">Unequip (Unarmed)</button>${s.inventory.filter(isWeapon).map((w) => `<button class="btn" data-equip="${esc(w)}">Equip ${esc(w)}</button>`).join('')}
-      <h3>Life skills</h3>${masteryRows(s.lifeSkills, LIFE_SKILLS)}<h3>Weapon disciplines</h3>${masteryRows(s.weaponMastery, DISCIPLINES)}
-      <h3>Combat techniques</h3>${masteryRows(s.skillMastery, [...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))])}`;
-      click(extra, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); draw(); });
-      click(extra, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); draw(); });
+    dialog.classList.add('max-w-4xl', 'wide');
+    const render = () => {
+      const s = game.s, c = CLASSES[s.mainClass], x = s.stats;
+      const ready = s.xp >= xpForLevel(s.level) && (s.tutorialGraduated || s.level < 5);
+      const chip = (name: string, label = name) => `<span class="chip" data-tip="${esc(tipFor(game, name))}">${esc(label)}</span>`;
+      const row = (book: Record<string, Track>, k: string) => {
+        const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = 50 * (t.level + 1);
+        return `<div class="text-sm" data-tip="${esc(`${k}\nLevel ${t.level}, XP ${t.xp}/${need}\n${link ? `Every 2 levels: +1 bonus ${link}` : 'Each level: +4% efficiency'}`)}">${esc(k)}${link ? ` (${link})` : ''}: Lv ${t.level}<progress class="w-full" max="${need}" value="${t.xp}"></progress></div>`;
+      };
+      const weapons = s.inventory.filter(isWeapon), grid = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
+      body.innerHTML = `<section class="sheet-card text-center space-y-1">
+        <h3 class="text-xl">${esc(s.name)}</h3><p>${esc(classTitle(s))}</p>
+        <p><b>${esc(s.dranaAffinity ?? c.power)}</b>: ${esc(c.manifest)}</p>
+        <p>Aura: ${{ none: 'None (unlocks at weapon mastery 50)', basic: 'Basic Aura', proper: 'Proper Aura' }[s.unlockedAura]}</p>
+        <p>Talents: ${esc(s.talents.join(', ') || 'None')}</p>
+        <p>Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}/${x.health}, MP ${Math.floor(s.currentMp)}/${x.mana}, Stamina ${Math.floor(s.currentAura)}/${x.aura}</p>
+        <div class="flex gap-2 justify-center">${ready ? '<button class="btn" id="up">Level up</button>' : ''}<button class="btn" id="log-open">Quest journal</button></div></section>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section class="sheet-card space-y-1"><h3>Attributes</h3><p class="chip">Unspent stat points: ${s.skillPoints}</p>
+          ${PRIMARY.map((k) => `<div class="flex items-center gap-2" data-tip="${esc(statTip(game, k))}"><b class="w-12">${k.toUpperCase()}</b><span class="flex-1">${x[k] - s.bonusStats[k]} + ${s.bonusStats[k]} = <b>${x[k]}</b></span><button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></div>`).join('')}</section>
+        <section class="sheet-card space-y-2"><h3>Equipment</h3>
+          <div data-tip="${esc(tipFor(game, s.weapon ?? ''))}">Equipped: <b>${esc(s.weapon ?? 'Unarmed')}</b></div>
+          <div class="flex flex-wrap gap-1"><button class="btn" data-equip="" ${s.weapon ? '' : 'disabled'}>Unequip (Unarmed)</button>${weapons.map((w) => `<button class="btn" data-equip="${esc(w)}" data-tip="${esc(tipFor(game, w))}" ${w === s.weapon ? 'disabled' : ''}>Equip ${esc(w)}</button>`).join('')}</div>
+          <h3>Gear</h3><div class="flex flex-wrap gap-1">${s.inventory.filter((i) => !isWeapon(i)).map((i) => chip(i)).join('') || 'None'}</div>
+          <h3>Consumables</h3><div class="flex flex-wrap gap-1">${s.quickSlots.flatMap((q) => (q && q.qty ? [chip(q.name, `${q.name} x${q.qty}`)] : [])).join('') || 'None'}</div>
+          <h3>Materials</h3><div class="flex flex-wrap gap-1">${Object.entries(s.materials).filter(([, n]) => n > 0).map(([m, n]) => chip(m, `${m} x${n}`)).join('') || 'None'}</div></section></div>
+      <section class="sheet-card space-y-2"><h3>Life skills</h3><div class="${grid}">${LIFE_SKILLS.map((k) => row(s.lifeSkills, k)).join('')}</div>
+        <h3>Weapon disciplines</h3><div class="${grid}">${DISCIPLINES.map((k) => row(s.weaponMastery, k)).join('')}</div>
+        <h3>Combat techniques</h3><div class="${grid}">${[...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))].map((k) => row(s.skillMastery, k)).join('')}</div></section>`;
+      click(body, '#up', () => { game.levelUp(); render(); });
+      click(body, '#log-open', () => { dialog.close(); openQuests(game); });
+      click(body, '[data-stat]', (el) => { game.spend(el.dataset.stat as Stat); render(); });
+      click(body, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); render(); });
     };
-    draw();
-    click(body, '#log-open', () => { dialog.close(); openQuests(game); });
+    render();
   });
   const set = (id: string, text: string) => { const el = $(`#${id}`, app); if (el.textContent !== text) el.textContent = text; };
   let sent = 0;
@@ -168,7 +255,11 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     set('clock', `${game.zone.name}, ${Math.floor(m / 60) || 12}:${String(m % 60).padStart(2, '0')}`);
     set('nums', `Gold ${s.gold}, HP ${Math.ceil(s.currentHp)}, MP ${Math.floor(s.currentMp)}, Stamina ${Math.floor(s.currentAura)}`);
     s.skillSlots.forEach((k, i) => set(`s${i}`, k ? `${k.name} ${k.remainingCooldownMs ? Math.ceil(k.remainingCooldownMs / 1000) + 's' : `(${'ZXCT'[i]})`}` : 'Empty'));
-    s.quickSlots.forEach((q, i) => set(`q${i}`, q ? `${q.name.split(' ')[1]} ${q.qty}` : String(i + 1)));
+    s.quickSlots.forEach((q, i) => {
+      set(`q${i}`, q ? `${q.name.split(' ')[1]} ${q.qty}` : String(i + 1));
+      const el = $(`#q${i}`, app), t = q ? tipFor(game, q.name) : 'Empty quick slot';
+      if (el.dataset.tip !== t) el.dataset.tip = t;
+    });
     set('use', game.context() ? `${game.context()} (E)` : 'Interact');
     set('heal', `Recover ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
     const aura = s.unlockedAura === 'none' ? 'Locked (Req: Lv.50 Weapon Mastery)' : `Manifest ${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura (V)`;
