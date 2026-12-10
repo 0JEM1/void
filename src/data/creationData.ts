@@ -1,4 +1,4 @@
-import type { Affinity, Element, MainClass, Primary, Stat, Stats } from '../types/game';
+import type { GearSlot, Affinity, Element, MainClass, Primary, Stat, Stats } from '../types/game';
 type WStat = 'str' | 'agi' | 'int' | 'wis';
 const WEAPONS: Record<string, [WStat, string, MainClass]> = {
   Longsword: ['str', 'Swordsmanship', 'Warrior'], Katana: ['agi', 'Swordsmanship', 'Warrior'], 'Twin Swords': ['agi', 'Swordsmanship', 'Warrior'],
@@ -59,3 +59,23 @@ export const TALENTS: Record<MainClass | 'Universal', Record<string, string>> = 
   Rogue: { 'Shadow Step': 'Longer dodge', 'Eagle Eye': 'Ranged accuracy', 'Dual Wield Prodigy': 'Off-hand damage', 'Binding Lash': 'Chance to root' },
   Universal: { 'Beast Tamer': 'Better taming', 'Keen Awareness': 'Spots ambushes', 'Silver Tongue': 'Better prices', 'Quick Study': 'Skills mature faster' },
 };
+
+export const GEAR_SLOTS: GearSlot[] = ['head', 'neck', 'chest', 'left_wrist', 'right_wrist', 'left_middle_finger', 'left_ring_finger', 'right_middle_finger', 'right_ring_finger', 'belt', 'legs', 'feet'];
+export const SLOT_NAME: Record<GearSlot, string> = { head: 'Headpiece', neck: 'Neck', chest: 'Chest', left_wrist: 'Left Wrist', right_wrist: 'Right Wrist', left_middle_finger: 'Left Middle Finger', left_ring_finger: 'Left Ring Finger', right_middle_finger: 'Right Middle Finger', right_ring_finger: 'Right Ring Finger', belt: 'Belt', legs: 'Leggings', feet: 'Footwear' };
+type Kind = 'head' | 'neck' | 'chest' | 'wrist' | 'finger' | 'belt' | 'legs' | 'feet';
+export const KIND_SLOTS: Record<Kind, GearSlot[]> = { head: ['head'], neck: ['neck'], chest: ['chest'], wrist: ['left_wrist', 'right_wrist'], finger: ['left_middle_finger', 'left_ring_finger', 'right_middle_finger', 'right_ring_finger'], belt: ['belt'], legs: ['legs'], feet: ['feet'] };
+export interface GearDef { kind: Kind; bonus: Partial<Record<Primary, number>>; hp?: number; mp?: number; sta?: number }
+const gd = (kind: Kind, bonus: GearDef['bonus'], extra: Partial<GearDef> = {}): GearDef => ({ kind, bonus, ...extra });
+export const GEAR_DEFS: Record<string, GearDef> = {
+  'Leather Hood': gd('head', { agi: 1, wis: 1 }), 'Iron Helm': gd('head', { con: 2 }, { hp: 10 }),
+  'Bone Pendant': gd('neck', { wis: 1, lck: 1 }), 'Rune Amulet': gd('neck', { int: 2 }, { mp: 15 }),
+  'Traveler Cloak': gd('chest', { agi: 1, con: 1 }), 'Guard Cloak': gd('chest', {}, { hp: 15 }), 'Relic Mail': gd('chest', { con: 2 }, { hp: 30 }), 'Dragonscale Aegis': gd('chest', { con: 3 }, { hp: 40 }),
+  'Leather Bracer': gd('wrist', { agi: 1 }), 'Iron Bracer': gd('wrist', { str: 1, con: 1 }), 'Wooden Shield': gd('wrist', { con: 2 }),
+  'Copper Ring': gd('finger', { lck: 1 }), 'Jade Band': gd('finger', { wis: 1, agi: 1 }), 'Signet Ring': gd('finger', { str: 1, int: 1 }),
+  'Utility Belt': gd('belt', { con: 1 }, { sta: 10 }), 'Girdle of Might': gd('belt', { str: 2 }),
+  'Scout Leggings': gd('legs', { agi: 2 }), 'Iron Greaves': gd('legs', { con: 2, str: 1 }),
+  'Swift Boots': gd('feet', { agi: 2, lck: 1 }), 'Iron Sabatons': gd('feet', { con: 1, str: 1 }),
+};
+/** Also matches faction-prefixed names such as "Varsilia Guard Cloak". */
+export const gearDef = (name: string): GearDef | undefined => GEAR_DEFS[name] ?? GEAR_DEFS[Object.keys(GEAR_DEFS).find((k) => name.endsWith(k)) ?? ''];
+export const gearLines = (d: GearDef) => [...PRIMARY.filter((k) => d.bonus[k]).map((k) => `+${d.bonus[k]} ${k.toUpperCase()}`), ...(d.hp ? [`+${d.hp} Max HP`] : []), ...(d.mp ? [`+${d.mp} Max MP`] : []), ...(d.sta ? [`+${d.sta} Max Stamina`] : [])];

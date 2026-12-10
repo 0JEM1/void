@@ -1,5 +1,6 @@
 import { COMPANIONS, CONSUMABLES, FACTIONS, GEAR, GUILDS, ZONE_FACTION, getRepTier } from '../data/factions';
-import { SHOP } from '../data/creationData';
+import { gearDef, SHOP } from '../data/creationData';
+import { syncBonus } from '../systems/masterySystem';
 import { HUBS } from '../data/quests';
 import { ZONES } from '../data/worldMap';
 import type { Game } from '../game/engine';
@@ -43,7 +44,7 @@ export function openFactions(game: Game) {
     click(body, '[data-pal]', (el) => { game.recruit((el.dataset.pal || null) as CompanionId | null); draw(); });
     click(body, '[data-buy]', (el) => {
       const name = el.dataset.buy!, g = gear(name);
-      if (g) { s.gold -= price(g.price); s.inventory.push(name); s.stats[g.stat] += g.bonus; }
+      if (g) { s.gold -= price(g.price); s.inventory.push(name); if (!gearDef(name)) s.stats[g.stat] += g.bonus; }
       else {
         const item = name as QuickSlotItem['name'];
         let i = s.quickSlots.findIndex((q) => q?.name === item);
@@ -57,7 +58,7 @@ export function openFactions(game: Game) {
     click(body, '[data-weapon]', (el) => { const n = el.dataset.weapon!; s.gold -= price(SHOP[n][2]); s.inventory.push(n); draw(); });
     click(body, '[data-sell]', (el) => {
       const name = el.dataset.sell!, g = gear(name), q = s.quickSlots.find((x) => x?.name === name);
-      if (g) { s.inventory.splice(s.inventory.indexOf(name), 1); s.stats[g.stat] -= g.bonus; s.gold += g.price / 2; }
+      if (g) { s.inventory.splice(s.inventory.indexOf(name), 1); if (gearDef(name)) syncBonus(s); else s.stats[g.stat] -= g.bonus; s.gold += g.price / 2; }
       else if (q && q.qty) { q.qty--; s.gold += Math.floor(CONSUMABLES[q.name] / 2); }
       draw();
     });

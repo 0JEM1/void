@@ -9,7 +9,7 @@ export type Affinity = 'Martial Vigor & Kinetic Force' | 'Arcane & Elemental Res
 export type MainClass = 'Warrior' | 'Mage' | 'Rogue';
 export type HiddenClass = 'Gunslinger' | 'Spellsword';
 export type Element = 'Fire' | 'Metal' | 'Rock' | 'Wood' | 'Water' | 'Ice' | 'Wind' | 'Lightning';
-export interface QuickSlotItem { name: 'Health Potion' | 'Mana Pill' | 'Qi Stone' | 'Drana Stabilizer' | 'Spiced Fish' | 'Trail Ration'; qty: number }
+export interface QuickSlotItem { name: 'Health Potion' | 'Mana Pill' | 'Qi Stone' | 'Drana Stabilizer' | 'Spiced Fish' | 'Trail Ration' | 'Hearty Stew'; qty: number }
 export interface ActiveSkill { name: string; kind: 'hit' | 'area' | 'heal' | 'ward'; cooldownMs: number; remainingCooldownMs: number; mpCost: number; auraCost: number; dranaType: Affinity }
 export type QuestCategory = 'Story' | 'Companion' | 'Guild' | 'Side' | 'Town Hall';
 export interface QuestDefinition {
@@ -21,7 +21,9 @@ export interface TownHallContract extends QuestDefinition { expiresAtInGameMinut
 export type ActiveQuest = QuestDefinition & { progress: number; expiresAtInGameMinutes?: number };
 export type GuildId = 'warriors' | 'wizards' | 'clerics' | 'seventh_house';
 export type CompanionId = 'grissenda' | 'hirge' | 'adaon';
+export type GearSlot = 'head' | 'neck' | 'chest' | 'left_wrist' | 'right_wrist' | 'left_middle_finger' | 'left_ring_finger' | 'right_middle_finger' | 'right_ring_finger' | 'belt' | 'legs' | 'feet';
 export interface LiveState {
+  equippedGear: Partial<Record<GearSlot, string>>; gearPools: { health: number; mana: number; aura: number };
   weaponUpgrades: Record<string, number>;
   unlockedAura: 'none' | 'basic' | 'proper';
   bonusStats: Record<Primary, number>; lifeSkills: Record<LifeSkill, Track>;

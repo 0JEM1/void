@@ -26,7 +26,7 @@ function live(s: NewSave): LiveState {
     : s.mainClass === 'Rogue' ? [skill('Shadow Strike', 'hit', 4, 0, 12), skill('Kinetic Burst', 'area', 9, 0, 20)]
     : [skill('Power Strike', 'hit', 4, 0, 12), skill('Fast Healing', 'heal', 12, 0, 20)];
   const done = s.tutorialGraduated ?? false, n = done ? 0 : Math.min(s.level, 5) - 1;
-  return { weaponUpgrades: {}, unlockedAura: 'none', bonusStats: classBonus(s.mainClass ?? 'Warrior'), lifeSkills: Object.fromEntries(LIFE_SKILLS.map((k) => [k, { level: 0, xp: 0 }])) as Record<LifeSkill, Track>, weaponMastery: {}, skillMastery: {}, mainClass: s.mainClass ?? 'Warrior', subClass: null, unlockedHiddenClasses: [], gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
+  return { equippedGear: {}, gearPools: { health: 0, mana: 0, aura: 0 }, weaponUpgrades: {}, unlockedAura: 'none', bonusStats: classBonus(s.mainClass ?? 'Warrior'), lifeSkills: Object.fromEntries(LIFE_SKILLS.map((k) => [k, { level: 0, xp: 0 }])) as Record<LifeSkill, Track>, weaponMastery: {}, skillMastery: {}, mainClass: s.mainClass ?? 'Warrior', subClass: null, unlockedHiddenClasses: [], gold: 50, bestiary: {}, defeatedBosses: [], materials: {}, weaponUpgradeLevel: 0, reputation: {}, joinedGuild: null, activeCompanionId: null, companionState: null, activeQuests: done ? [] : [{ ...CATALOG.letter, progress: 0 }], completedQuests: done ? ['letter'] : [], failedQuests: [],
     townHallBoard: {}, tutorialBonusStats: { str: n, agi: n, int: n }, currentHp: s.stats.health, currentMp: s.stats.mana, currentAura: s.stats.aura, recoveryCharges: 3, maxRecoveryCharges: 3,
     quickSlots: [{ name: 'Health Potion', qty: 3 }, { name: 'Mana Pill', qty: 2 }, { name: 'Qi Stone', qty: 2 }, null, null],
     skillSlots: [...own, skill('Sweeping Arc', 'area', 6, 0, 15), null], inventory: s.weapon ? [s.weapon] : [],
@@ -37,6 +37,7 @@ function live(s: NewSave): LiveState {
 export function getSave(id: SlotId): SaveData | null {
   const s = read<SaveData | null>(id, null);
   if (!s) return null;
+  const first = !('equippedGear' in s); // saves from before the equipment system
   const base = { ...DEFAULTS(), ...s, race: 'Human' };
   base.mainClass ??= /Elemental|Spirit/.test(s.dranaAffinity ?? '') ? 'Mage' : CLASSES.Rogue.weapons.includes(s.weapon ?? '') ? 'Rogue' : 'Warrior';
   const o = base.stats as unknown as Record<string, number>;
@@ -46,6 +47,7 @@ export function getSave(id: SlotId): SaveData | null {
   base.dranaAffinity = HIDDEN_POWER[base.subClass ?? ''] ?? CLASSES[base.mainClass].power;
   base.elementalBranch = base.mainClass === 'Mage' ? base.elementalBranch ?? 'Fire' : null;
   const full = { ...live(base), ...base };
+  if (first) for (const [k, v] of [['Guard Cloak', 15], ['Relic Mail', 30], ['Dragonscale Aegis', 40]] as const) for (const n of full.inventory) if (n.endsWith(k)) full.stats.health -= v; // bought gear used to add stats directly
   if (full.weapon && !full.inventory.includes(full.weapon)) full.inventory.push(full.weapon);
   if (full.weaponUpgradeLevel > 0 && full.weapon) { full.weaponUpgrades[full.weapon] ??= full.weaponUpgradeLevel; full.weaponUpgradeLevel = 0; }
   syncBonus(full);

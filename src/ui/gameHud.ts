@@ -1,7 +1,8 @@
-import { CLASSES, PRIMARY, STAT_TIP, classBonus, classTitle, disciplineOf, hasAffinity, isWeapon, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
+import { CLASSES, GEAR_SLOTS, KIND_SLOTS, PRIMARY, SLOT_NAME, STAT_TIP, classBonus, classTitle, disciplineOf, gearDef, gearLines, hasAffinity, isWeapon, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
-import type { Primary, SlotId, Stat, Track } from '../types/game';
+import type { GearSlot, Primary, SlotId, Stat, Track } from '../types/game';
+import { cooking, fishing, forge, mining } from './minigames';
 import { CRAFTS, DISCIPLINES, LIFE_SKILLS, TECHNIQUES, masteryNeed } from '../systems/masterySystem';
 import { $, click, esc, modal } from './dom';
 import { sheet } from './load';
@@ -17,29 +18,47 @@ const LINK: Record<string, string> = {
   Cook: 'WIS', Woodcutter: 'STR', Angler: 'LCK', Tailor: 'AGI', Miner: 'CON', Alchemist: 'INT', Carpenter: 'STR', Blacksmith: 'STR',
   Swordsmanship: 'STR', 'Heavy Arms': 'STR', Polearms: 'STR', Daggers: 'AGI', Archery: 'AGI', Unarmed: 'AGI', Spellcraft: 'INT', 'Parry & Deflect': 'CON', 'Evasive Step': 'AGI',
 };
-const GEAR_TIPS: [string, string][] = [['Traveler Cloak', '+1 AGI and +1 CON while you own it'], ['Wooden Shield', '+2 CON while you own it'], ['Guard Cloak', '+15 max HP'], ['Relic Blade', '+4 STR'], ['Relic Mail', '+30 max HP'], ['Dragonscale Aegis', '+40 max HP'], ['Voidsteel Blade', '+6 STR']];
+const GEAR_TIPS: [string, string][] = [['Relic Blade', '+4 STR while owned'], ['Voidsteel Blade', '+6 STR while owned']];
+const SHORT: Record<string, string> = { left_wrist: 'L Wrist', right_wrist: 'R Wrist', left_middle_finger: 'L Mid', left_ring_finger: 'L Ring', right_middle_finger: 'R Mid', right_ring_finger: 'R Ring' };
+const POS: Record<GearSlot, [number, number]> = { head: [115, 0], neck: [115, 48], chest: [115, 96], belt: [115, 152], legs: [115, 204], feet: [115, 262], left_wrist: [20, 110], left_middle_finger: [10, 170], left_ring_finger: [10, 222], right_wrist: [210, 110], right_middle_finger: [220, 170], right_ring_finger: [220, 222] };
 const ITEM_TIPS: Record<string, string> = {
   'Health Potion': 'Restores 50 HP', 'Mana Pill': 'Restores 50 MP', 'Qi Stone': 'Restores 30 Stamina', 'Drana Stabilizer': 'Restores 30 MP and 30 Stamina',
-  'Spiced Fish': 'Restores 40 HP and 10 MP', 'Trail Ration': 'Restores 15 HP and 30 Stamina',
+  'Spiced Fish': 'Restores 40 HP and 10 MP', 'Hearty Stew': 'Restores 60 HP and 20 Stamina', 'River Trout': 'Rare catch', 'Golden Carp': 'Rare catch', 'Trail Ration': 'Restores 15 HP and 30 Stamina',
   Timber: 'Woodcutter. Used by Carpenter, Blacksmith and Tailor', 'Iron Ore': 'Miner. Used by Blacksmith', 'Fresh Fish': 'Angler. Cooked at a campfire', 'Wild Herbs': 'Herb stations. Used by Alchemist and Cook',
   'Flax Cloth': 'Sometimes found with herbs. Used by Tailor', 'Goblin Ear': 'Monster drop. Brews a Health Potion', 'Iron Scrap': 'Monster drop. Makes Qi Stones and weapon upgrades',
   'Beast Hide': 'Monster drop', 'Spirit Ash': 'Monster drop. Used for Drana Stabilizers', 'Rune Fragment': 'Monster drop. Brews Mana Pills', 'Dragon Scale': 'Dragon and boss drop. Forges the Dragonscale Aegis', 'Void Core': 'Boss drop. Forges the Voidsteel Blade',
 };
+function dmgOf(g: Game, w: string) {
+  const s = g.s, upg = s.weaponUpgrades[w] ?? 0, d = disciplineOf(w), match = !!w && hasAffinity(s.mainClass, w);
+  const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
+  return (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * upg) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * lvl) * (match ? 1.25 : 1);
+}
 function weaponTip(g: Game, w: string) {
   const s = g.s, upg = s.weaponUpgrades[w] ?? 0, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
   const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
-  const base = (w ? s.stats[stat] * weaponPower(w) * (1 + 0.15 * upg) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * lvl) * (match ? 1.25 : 1);
-  const aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
-  return [w ? `${w} +${upg}` : 'Unarmed', `Discipline: ${d}`,
+  const base = dmgOf(g, w), cur = dmgOf(g, s.weapon ?? ''), aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
+  const lines = [w ? `${w} +${upg}` : 'Unarmed', `Discipline: ${d}`,
     `Damage per hit: ${base.toFixed(1)}${g.auraActive > 0 ? ` + ${aura.toFixed(1)} Aura = ${(base + aura).toFixed(1)}` : ` (${(base + aura).toFixed(1)} with Aura)`}`,
     w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${upg} (+${upg * 15}% damage)` : 'Unarmed: scales with STR + 0.5x AGI',
     `Mastery level ${lvl}: +${lvl * 2}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
-    ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'].join('\n');
+    ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'];
+  if (w !== (s.weapon ?? '')) lines.push('', 'Comparison vs. Equipped', `Replacing: ${s.weapon ?? 'Empty (Unarmed)'}`, `Damage: ${cur.toFixed(1)} -> ${base.toFixed(1)} (${base >= cur ? '+' : ''}${(base - cur).toFixed(1)})`);
+  return lines.join('\n');
 }
-function tipFor(g: Game, name: string) {
+function gearTip(g: Game, name: string, slot?: GearSlot) {
+  const s = g.s, d = gearDef(name)!, target = slot ?? KIND_SLOTS[d.kind][0], curName = s.equippedGear[target], old = curName ? gearDef(curName) : undefined;
+  const lines = [name, `Gear: ${SLOT_NAME[target]}`, gearLines(d).join(', ') || 'No bonuses'];
+  if (slot && curName === name) return lines.join('\n');
+  const delta: string[] = [];
+  for (const k of PRIMARY) { const n = (d.bonus[k] ?? 0) - (old?.bonus[k] ?? 0); if (n) delta.push(`${k.toUpperCase()} ${n > 0 ? '+' : ''}${n}`); }
+  for (const [k, label] of [['hp', 'Max HP'], ['mp', 'Max MP'], ['sta', 'Max Stamina']] as const) { const n = (d[k] ?? 0) - (old?.[k] ?? 0); if (n) delta.push(`${label} ${n > 0 ? '+' : ''}${n}`); }
+  return [...lines, '', 'Comparison vs. Equipped', `Replacing: ${curName ?? 'Empty'}`, delta.join(', ') || 'No change'].join('\n');
+}
+function tipFor(g: Game, name: string, slot?: GearSlot) {
   if (!name || isWeapon(name)) return weaponTip(g, name);
-  const gear = GEAR_TIPS.find(([k]) => name.endsWith(k));
-  if (gear) return `${name}\nGear\n${gear[1]}`;
+  if (gearDef(name)) return gearTip(g, name, slot);
+  const legacy = GEAR_TIPS.find(([k]) => name.endsWith(k));
+  if (legacy) return `${name}\nGear\n${legacy[1]}`;
   return `${name}\n${ITEM_TIPS[name] ?? 'Item'}`;
 }
 function statTip(g: Game, k: Primary) {
@@ -169,6 +188,10 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     click(body, '[data-skill]', (el) => { dialog.close(); game.graduate(+el.dataset.skill!); game.travel('lannegar'); });
   };
   game.openQuests = (source) => { release(); openQuests(game, source); };
+  game.openMini = (kind, node) => {
+    release();
+    if (kind === 'fishing') fishing(game); else if (kind === 'cooking') cooking(game); else if (kind === 'forge') forge(game); else if (node) mining(game, node);
+  };
   game.openStation = (skill) => {
     release();
     const { body } = modal(skill);
@@ -209,16 +232,24 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
       <h3>Combat techniques</h3><div class="${grid}">${[...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))].map((k) => row(s.skillMastery, k)).join('')}</div></section>`;
   };
   const invHtml = () => {
-    const s = game.s, eq = s.weapon, upg = (w: string) => s.weaponUpgrades[w] ?? 0;
+    const s = game.s, eq = s.weapon, upg = (w: string) => s.weaponUpgrades[w] ?? 0, worn = s.equippedGear;
+    const counts: Record<string, number> = {};
+    s.inventory.forEach((n) => { if (gearDef(n)) counts[n] = (counts[n] ?? 0) + 1; });
+    const doll = `<div class="doll"><svg viewBox="0 0 300 310" shape-rendering="crispEdges" aria-hidden="true"><g fill="#2a2347" stroke="#6b5a8e" stroke-width="2"><rect x="128" y="6" width="44" height="40"/><rect x="118" y="96" width="64" height="100"/><rect x="92" y="100" width="26" height="100"/><rect x="182" y="100" width="26" height="100"/><rect x="124" y="196" width="24" height="110"/><rect x="152" y="196" width="24" height="110"/></g></svg>${GEAR_SLOTS.map((k) => `<button class="slot${worn[k] ? ' filled' : ''}" style="left:${POS[k][0]}px;top:${POS[k][1]}px" data-unequip="${worn[k] ? k : ''}" data-tip="${esc(worn[k] ? tipFor(game, worn[k]!, k) : `${SLOT_NAME[k]}\nEmpty slot`)}"><small>${SLOT_NAME[k]}</small>${worn[k] ? esc(worn[k]!) : ''}</button>`).join('')}</div>`;
+    const owned = Object.entries(counts).map(([n, c]) => {
+      const slots = KIND_SLOTS[gearDef(n)!.kind];
+      return `<div class="flex flex-wrap items-center gap-1" data-tip="${esc(tipFor(game, n))}"><span class="flex-1">${esc(n)}${c > 1 ? ` x${c}` : ''}</span>${slots.map((k) => `<button class="btn" data-gear="${esc(n)}" data-slot="${k}" ${worn[k] === n ? 'disabled' : ''}>${slots.length === 1 ? 'Equip' : SHORT[k]}</button>`).join('')}</div>`;
+    }).join('') || 'No gear yet';
     return `<section class="sheet-card flex flex-wrap items-center justify-between gap-2"><span>Gold ${s.gold}</span>
       <span data-tip="${esc(tipFor(game, eq ?? ''))}">Equipped: <b>${esc(eq ?? 'Unarmed')}</b> <span class="chip">${eq ? `+${upg(eq)}` : 'Unarmed'}</span></span><button class="btn" id="to-sheet">Character Sheet (P)</button></section>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <section class="sheet-card space-y-2"><h3>Active loadout and weapons</h3>
         <button class="btn" data-equip="" ${eq ? '' : 'disabled'}>Unequip (Unarmed)</button>
         <div class="grid gap-1">${s.inventory.filter(isWeapon).map((w) => `<div class="flex items-center gap-2" data-tip="${esc(tipFor(game, w))}"><span class="flex-1">${esc(w)} <span class="chip">+${upg(w)}</span></span><button class="btn" data-equip="${esc(w)}" ${w === eq ? 'disabled' : ''}>${w === eq ? 'Equipped' : 'Equip'}</button></div>`).join('') || 'No weapons yet'}</div></section>
-      <section class="sheet-card space-y-2"><h3>Gear and armor</h3><div class="flex flex-wrap gap-1">${s.inventory.filter((i) => !isWeapon(i)).map((i) => chip(i)).join('') || 'None'}</div><p class="text-sm opacity-70">More gear slots will appear here.</p></section>
       <section class="sheet-card space-y-2"><h3>Consumables</h3><div class="grid gap-1">${s.quickSlots.map((q, i) => (q && q.qty ? `<div class="flex items-center gap-2" data-tip="${esc(tipFor(game, q.name))}"><span class="flex-1">${esc(q.name)} x${q.qty}</span><button class="btn" data-use="${i}">Use</button></div>` : '')).join('') || 'None'}</div></section>
-      <section class="sheet-card space-y-2"><h3>Materials</h3><div class="flex flex-wrap gap-1">${Object.entries(s.materials).filter(([, n]) => n > 0).map(([m, n]) => chip(m, `${m} x${n}`)).join('') || 'None'}</div></section></div>`;
+      <section class="sheet-card md:col-span-2 space-y-2"><h3>Equipment</h3><div class="flex flex-wrap gap-4 justify-center">${doll}
+        <div class="flex-1 min-w-[14rem] space-y-1"><h3>Owned gear</h3>${owned}<div class="flex flex-wrap gap-1">${s.inventory.filter((i) => !isWeapon(i) && !gearDef(i)).map((i) => chip(i)).join('')}</div></div></div></section>
+      <section class="sheet-card md:col-span-2 space-y-2"><h3>Materials</h3><div class="flex flex-wrap gap-1">${Object.entries(s.materials).filter(([, n]) => n > 0).map(([m, n]) => chip(m, `${m} x${n}`)).join('') || 'None'}</div></section></div>`;
   };
   const openPanel = (id: string, title: string, html: () => string, wire: (body: HTMLElement, dialog: HTMLDialogElement, render: () => void) => void) => {
     release();
@@ -236,6 +267,8 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   const openInventory = () => openPanel('inv', 'Inventory and Equipment (I)', invHtml, (body, dialog, render) => {
     click(body, '#to-sheet', () => { dialog.close(); openSheet(); });
     click(body, '[data-equip]', (el) => { game.equip(el.dataset.equip || null); render(); });
+    click(body, '[data-gear]', (el) => { game.equipGear(el.dataset.gear!, el.dataset.slot as GearSlot); render(); });
+    click(body, '[data-unequip]', (el) => { if (el.dataset.unequip) { game.unequipGear(el.dataset.unequip as GearSlot); render(); } });
     click(body, '[data-use]', (el) => { game.useItem(+el.dataset.use!); render(); });
   });
   click(app, '#portrait', openSheet);

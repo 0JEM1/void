@@ -1,16 +1,16 @@
-import { CLASSES, FOUND, classBonus, computeStats, disciplineOf, hasAffinity, isBow, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
+import { CLASSES, FOUND, KIND_SLOTS, gearDef, classBonus, computeStats, disciplineOf, hasAffinity, isBow, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
 import { CATALOG, HUBS } from '../data/quests';
 import type { ActiveQuest, QuestDefinition } from '../types/game';
 import { CONSUMABLES, COMPANIONS, FACTIONS, GUILDS, GUILD_QUESTS, QUEST_REP, RIVALS, SOLDIERS, UNDEAD, ZONE_FACTION, getRepTier } from '../data/factions';
 import type { CompanionId, GuildId } from '../types/game';
 import { BESTIARY, bossIn } from '../data/bestiary';
 import { syncBonus, train, type Craft } from '../systems/masterySystem';
-import type { LifeSkill, QuickSlotItem, Stat, Track, CoopHit, CoopPlayer } from '../types/game';
+import type { GearSlot, LifeSkill, QuickSlotItem, Stat, Track, CoopHit, CoopPlayer } from '../types/game';
 import { WATER, render } from './render';
 import { BIOMES, ZONES, respawnIn } from '../data/worldMap';
 import type { SaveData } from '../types/game';
 type Kind = 'goblin' | 'dummy' | 'npc' | 'chest' | 'fire' | 'exit' | 'dungeon' | 'board' | 'timber' | 'vein' | 'water' | 'herb' | 'loom' | 'bench' | 'anvil';
-export interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number; hurt?: number }
+export interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number; hurt?: number; rock?: number; regen?: number }
 const make = (kind: Kind, x: number, y: number): Thing => ({ kind, x, y, hp: kind === 'goblin' ? 70 : 60, posture: 0, stagger: 0, wind: 0, cd: 0 });
 const SPOTS = [[632, 320], [320, 8], [8, 200], [336, 632], [632, 80], [120, 8]];
 const COLORS: Record<Kind, string> = { goblin: '#6fa04a', dummy: '#b08850', npc: '#d9d2c3', chest: '#d9a441', fire: '#f06a2a', exit: '#7fe0ff', dungeon: '#3a1d52', board: '#8a6a3a', timber: '#5a8a3a', vein: '#8a8f9a', water: '#3a8ac0', herb: '#7ac07a', loom: '#c0a0d0', bench: '#a07040', anvil: '#555a66' };
@@ -22,6 +22,20 @@ export class Game {
   askGraduate: () => void = () => {};
   openQuests: (source: 'board' | 'npc') => void = () => {};
   openStation: (skill: LifeSkill) => void = () => {};
+  openMini: (kind: 'fishing' | 'mining' | 'cooking' | 'forge', node?: Thing) => void = () => {};
+  reward(skill: LifeSkill, items: Record<string, number>, xp: number) {
+    for (const [m, n] of Object.entries(items)) { this.s.materials[m] = (this.s.materials[m] ?? 0) + n; this.log(`Gathered ${m}${n > 1 ? ` x${n}` : ''}`); }
+    this.practise(this.s.lifeSkills, skill, xp);
+  }
+  equipGear(name: string, slot: GearSlot) {
+    const s = this.s, d = gearDef(name);
+    if (!d || !KIND_SLOTS[d.kind].includes(slot)) return;
+    const owned = s.inventory.filter((n) => n === name).length;
+    const used = Object.values(s.equippedGear).filter((n) => n === name).length - (s.equippedGear[slot] === name ? 1 : 0);
+    if (owned <= used) return this.log(`You need a second ${name} for that slot`);
+    s.equippedGear[slot] = name; syncBonus(s); this.log(`Equipped ${name}`);
+  }
+  unequipGear(slot: GearSlot) { delete this.s.equippedGear[slot]; syncBonus(this.s); }
   private workAt = 0;
   private addMaterial(m: string) { this.s.materials[m] = (this.s.materials[m] ?? 0) + 1; this.log(`Gathered ${m}`); }
   gather(skill: LifeSkill, item: string) {
@@ -45,7 +59,7 @@ export class Game {
       if (i < 0) i = q.findIndex((x) => !x || !x.qty);
       if (i < 0) return this.log('No free quick slot');
       q[i] = { name, qty: (q[i]?.name === name ? q[i]!.qty : 0) + 1 };
-    } else if (s.inventory.includes(r.name)) return this.log('You already own that');
+    } else if (s.inventory.includes(r.name) && !['wrist', 'finger'].includes(gearDef(r.name)?.kind ?? '')) return this.log('You already own that');
     else s.inventory.push(r.name);
     for (const [m, n] of Object.entries(r.needs)) s.materials[m] -= n;
     this.log(`Made ${r.name}`);
@@ -211,7 +225,7 @@ export class Game {
     this.foes.forEach((f, i) => { if (f.kind === 'goblin') f.hp += z.tier * 20; f.max = f.hp; if (f.kind !== 'dummy' && this.state.dead.includes(i)) f.hp = 0; });
     this.foes.forEach((f) => { if (f.kind === 'goblin') this.record(f); });
     if (z.id !== 'sunken') this.spawnBoss(); // the Undermother waits behind the dungeon entrance
-    this.props = [...NODES.filter(([k]) => ['loom', 'bench', 'anvil'].includes(k) ? HUBS.includes(z.id) : k !== 'water' || WATER.includes(z.id)).map(([k, x, y]) => make(k, x, y)), ...(HUBS.includes(z.id) ? [make('board', 220, 260)] : []), make('npc', 80, 270), make('chest', 540, 80), make('fire', 130, 320), ...(z.tier >= 7 ? [make('dungeon', 260, 60)] : []),
+    this.props = [...NODES.filter(([k]) => ['loom', 'bench', 'anvil'].includes(k) ? HUBS.includes(z.id) : k !== 'water' || WATER.includes(z.id)).map(([k, x, y]) => ({ ...make(k, x, y), rock: 100 })), ...(HUBS.includes(z.id) ? [make('board', 220, 260)] : []), make('npc', 80, 270), make('chest', 540, 80), make('fire', 130, 320), ...(z.tier >= 7 ? [make('dungeon', 260, 60)] : []),
       ...z.exits.map((to, i) => ({ ...make('exit', SPOTS[i][0], SPOTS[i][1]), to }))];
   }
   travel(to: string) {
@@ -354,6 +368,7 @@ export class Game {
     if (q.name === 'Health Potion') s.currentHp = Math.min(s.stats.health, s.currentHp + 50);
     if (q.name === 'Mana Pill') s.currentMp = Math.min(s.stats.mana, s.currentMp + 50);
     if (q.name === 'Qi Stone') s.currentAura = Math.min(s.stats.aura, s.currentAura + 30);
+    if (q.name === 'Hearty Stew') { s.currentHp = Math.min(s.stats.health, s.currentHp + 60); s.currentAura = Math.min(s.stats.aura, s.currentAura + 20); }
     if (q.name === 'Spiced Fish') { s.currentHp = Math.min(s.stats.health, s.currentHp + 40); s.currentMp = Math.min(s.stats.mana, s.currentMp + 10); }
     if (q.name === 'Trail Ration') { s.currentHp = Math.min(s.stats.health, s.currentHp + 15); s.currentAura = Math.min(s.stats.aura, s.currentAura + 30); }
     if (q.name === 'Drana Stabilizer') { s.currentMp = Math.min(s.stats.mana, s.currentMp + 30); s.currentAura = Math.min(s.stats.aura, s.currentAura + 30); }
@@ -375,11 +390,12 @@ export class Game {
     if (t === 'Open') this.progress('collect');
     if (t === 'Talk' || t === 'Town Hall') this.openQuests(t === 'Talk' ? 'npc' : 'board');
     if (t === 'Chop') this.gather('Woodcutter', 'Timber');
-    if (t === 'Mine') this.gather('Miner', 'Iron Ore');
-    if (t === 'Fish') this.gather('Angler', 'Fresh Fish');
-    const station = ({ Herbs: 'Alchemist', Weave: 'Tailor', Carpentry: 'Carpenter', Forge: 'Blacksmith' } as Record<string, LifeSkill>)[t];
+    if (t === 'Mine') this.openMini('mining', this.near(this.props, 20));
+    if (t === 'Fish') this.openMini('fishing');
+    if (t === 'Forge') this.openMini('forge');
+    const station = ({ Herbs: 'Alchemist', Weave: 'Tailor', Carpentry: 'Carpenter' } as Record<string, LifeSkill>)[t];
     if (station) this.openStation(station);
-    if (t === 'Rest' && (this.s.materials['Fresh Fish'] || this.s.materials['Wild Herbs'])) this.openStation('Cook');
+    if (t === 'Rest' && (this.s.materials['Fresh Fish'] || this.s.materials['Wild Herbs'])) this.openMini('cooking');
     if (t === 'Travel') this.travel(this.near(this.props, 20).to!);
     if (t === 'Inspect') { if (this.zone.id !== 'sunken' || !this.spawnBoss()) this.log('A secret dungeon entrance. It is sealed for now.'); }
     if (t === 'Rest') {

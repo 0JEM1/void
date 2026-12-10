@@ -1,4 +1,5 @@
 import { BESTIARY, CATEGORIES, RECIPES, upgradeRecipe, type Recipe } from '../data/bestiary';
+import { gearDef } from '../data/creationData';
 import { ZONES } from '../data/worldMap';
 import type { Game } from '../game/engine';
 import type { QuickSlotItem } from '../types/game';
@@ -12,7 +13,7 @@ export function openBestiary(game: Game) {
   const recipes = () => [...RECIPES, ...(s.weapon && (s.weaponUpgrades[s.weapon] ?? 0) < 5 ? [upgradeRecipe((s.weaponUpgrades[s.weapon] ?? 0) + 1)] : [])];
   const craft = (r: Recipe) => {
     if (!can(r)) return;
-    if (r.bonus) { s.inventory.push(r.name); s.stats[r.bonus[0]] += r.bonus[1]; }
+    if (r.bonus) { s.inventory.push(r.name); if (!gearDef(r.name)) s.stats[r.bonus[0]] += r.bonus[1]; }
     else if (r.forge) { if (!s.weapon) return; s.weaponUpgrades[s.weapon] = (s.weaponUpgrades[s.weapon] ?? 0) + 1; }
     else {
       const name = r.name as QuickSlotItem['name'];
