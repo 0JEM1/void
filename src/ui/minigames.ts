@@ -27,21 +27,43 @@ const needs = (r: Craft) => Object.entries(r.needs).map(([m, n]) => `${n} ${m}`)
 export function fishing(game: Game) {
   const { dialog, body } = modal('Fishing');
   const s = game.s, lvl = s.lifeSkills.Angler.level, size = Math.min(40, 22 + lvl * 0.5), gain = 22 + lvl * 0.6 + s.stats.lck * 0.4;
-  body.innerHTML = `<p>Hold Space, click or tap to lift the capture zone. Keep it over the fish.</p>
-    <div class="track" id="track"><div class="zone" id="zone" style="width:${size}%"></div><div class="fish" id="fish"></div></div>
+  body.innerHTML = `<p>Hold Space, hold the button, or click and hold the water to lift the green zone. Keep the fish inside it.</p>
+    <canvas id="track" width="320" height="44" class="w-full" style="touch-action:none;cursor:pointer;image-rendering:pixelated"></canvas>
+    <button class="btn w-full" id="reel">Hold to Reel (Space)</button>
     <progress id="catch" max="100" value="0" class="w-full"></progress><p id="msg" role="status"></p>`;
+  const canvas = $q<HTMLCanvasElement>(body, '#track'), g = canvas.getContext('2d')!, reel = $q(body, '#reel');
+  g.imageSmoothingEnabled = false;
   let zone = 0, fish = 50, target = 50, retarget = 0, hold = false, progress = 0, done = false;
-  input(dialog, $q(body, '#track'), () => { hold = true; }, () => { hold = false; });
+  const down = () => { hold = true; }, up = () => { hold = false; };
+  input(dialog, canvas, down, up);
+  reel.addEventListener('pointerdown', down); reel.addEventListener('pointerup', up); reel.addEventListener('pointerleave', up);
+  const px = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  const draw = () => {
+    const now = performance.now();
+    px(0, 0, 320, 44, '#05040a');
+    for (let i = 0; i < 8; i++) px((i * 47 + now / 40) % 320, 12 + (i % 3) * 10, 18, 2, '#12263d');
+    const zx = 4 + (zone / 100) * 312, zw = (size / 100) * 312;
+    g.save(); g.shadowColor = '#3fbf5f'; g.shadowBlur = 12; g.globalAlpha = 0.45; g.fillStyle = '#3fbf5f'; g.fillRect(zx, 4, zw, 36); g.restore();
+    g.strokeStyle = '#3fbf5f'; g.lineWidth = 2; g.strokeRect(zx + 1, 5, zw - 2, 34);
+    const fx = 4 + (fish / 100) * 312, fy = 16;
+    const shape = (e: number, c: string) => { // body, tail and two tail fins
+      px(fx + 4 - e, fy - e, 14 + 2 * e, 12 + 2 * e, c); px(fx - e, fy + 2 - e, 5 + 2 * e, 8 + 2 * e, c);
+      px(fx - 2 - e, fy - e, 4 + 2 * e, 4 + 2 * e, c); px(fx - 2 - e, fy + 8 - e, 4 + 2 * e, 4 + 2 * e, c);
+    };
+    shape(1, '#090a10'); shape(0, '#7ee08a'); px(fx + 14, fy + 3, 2, 2, '#090a10');
+    g.strokeStyle = '#6b5a8e'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 317, 41);
+  };
+  draw();
   frame(dialog, (dt) => {
     if (done) return;
     zone = Math.max(0, Math.min(100 - size, zone + (hold ? 55 : -40) * dt));
     retarget -= dt;
-    if (retarget <= 0) { target = Math.random() * 94; retarget = 0.7 + Math.random() * 0.9; }
+    if (retarget <= 0) { target = Math.random() * 93; retarget = 0.7 + Math.random() * 0.9; }
     fish += (target - fish) * 1.6 * dt;
-    const inside = fish + 3 >= zone && fish <= zone + size;
+    const centre = fish + 3.5, inside = centre >= zone && centre <= zone + size;
     progress = Math.max(0, Math.min(100, progress + (inside ? gain : -14) * dt));
-    $q(body, '#zone').style.left = `${zone}%`; $q(body, '#fish').style.left = `${fish}%`;
     $q<HTMLProgressElement>(body, '#catch').value = progress;
+    draw();
     if (progress < 100) return;
     done = true;
     const rare = Math.random() < Math.min(0.25, lvl * 0.01 + s.stats.lck * 0.004);
@@ -59,30 +81,42 @@ export function mining(game: Game, node: Thing) {
     node.rock = 100;
   }
   body.innerHTML = `<p id="rock"></p><progress id="hp" max="100" class="w-full"></progress>
-    <div class="gauge"><div class="sweet" id="sweet"></div><div class="ind" id="ind"></div></div>
+    <canvas id="gauge" width="64" height="200" class="mx-auto" style="touch-action:none;cursor:pointer;image-rendering:pixelated"></canvas>
     <button class="btn w-full" id="strike">Strike (Space)</button><p id="msg" role="status"></p>`;
+  const canvas = $q<HTMLCanvasElement>(body, '#gauge'), g = canvas.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
   let pos = 0, dir = 1, speed = 1.1, center = 0.2 + Math.random() * 0.6, pause = 0;
+  const draw = () => {
+    g.fillStyle = '#05040a'; g.fillRect(0, 0, 64, 200);
+    const top = 200 * (1 - (center + band)), h = 400 * band;
+    g.save(); g.shadowColor = '#3fbf5f'; g.shadowBlur = 12; g.fillStyle = '#3fbf5f'; g.fillRect(6, top, 52, h); g.restore();
+    const y = Math.round(200 * (1 - pos)) - 3;
+    g.fillStyle = '#090a10'; g.fillRect(2, y - 1, 60, 8); g.fillStyle = '#ffffff'; g.fillRect(3, y, 58, 6);
+    g.strokeStyle = '#6b5a8e'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 61, 197);
+  };
   const paint = () => {
     $q<HTMLProgressElement>(body, '#hp').value = node.rock ?? 0;
     $q(body, '#rock').textContent = `Rock HP ${Math.ceil(node.rock ?? 0)}`;
-    $q(body, '#sweet').style.bottom = `${(center - band) * 100}%`; $q(body, '#sweet').style.height = `${band * 200}%`;
+    draw();
   };
   paint();
   const strike = () => {
     if (pause > 0 || (node.rock ?? 0) <= 0) return;
     const acc = Math.max(0, 1 - Math.abs(pos - center) / 0.5), dmg = 25 * acc * (1 + s.stats.str / 20);
-    node.rock = Math.max(0, (node.rock ?? 100) - dmg); pause = 0.7; speed += 0.1;
+    node.rock = Math.max(0, (node.rock ?? 100) - dmg);
+    if (node.rock < 0.5) node.rock = 0; // an empty-looking bar never reads "Rock HP 1"
+    pause = 0.7; speed += 0.1;
     let msg = `Accuracy ${Math.round(acc * 100)}%: ${dmg.toFixed(0)} damage.`;
     if (acc >= 0.95 && Math.random() < 0.5) { game.reward('Miner', { [Math.random() < 0.5 ? 'Iron Scrap' : 'Rune Fragment']: 1 }, 2); msg += ' Bonus find!'; }
     if (node.rock <= 0) { node.regen = performance.now() + 60000; game.reward('Miner', { 'Iron Ore': 2 }, 10); msg += ' The rock breaks!'; }
     $q(body, '#msg').textContent = msg; paint();
   };
-  input(dialog, null, strike);
+  input(dialog, canvas, strike);
   $q(body, '#strike').onclick = strike;
   frame(dialog, (dt) => {
-    if (pause > 0) { pause -= dt; if (pause <= 0) { center = 0.2 + Math.random() * 0.6; paint(); } }
+    if (pause > 0) { pause -= dt; if (pause <= 0) center = 0.2 + Math.random() * 0.6; }
     else { pos += dir * speed * dt; if (pos >= 1) { pos = 1; dir = -1; } if (pos <= 0) { pos = 0; dir = 1; } }
-    $q(body, '#ind').style.bottom = `${pos * 100}%`;
+    draw();
   });
 }
 
