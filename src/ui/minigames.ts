@@ -108,7 +108,12 @@ export function mining(game: Game, node: Thing) {
     pause = 0.7; speed += 0.1;
     let msg = `Accuracy ${Math.round(acc * 100)}%: ${dmg.toFixed(0)} damage.`;
     if (acc >= 0.95 && Math.random() < 0.5) { game.reward('Miner', { [Math.random() < 0.5 ? 'Iron Scrap' : 'Rune Fragment']: 1 }, 2); msg += ' Bonus find!'; }
-    if (node.rock <= 0) { node.regen = performance.now() + 60000; game.reward('Miner', { 'Iron Ore': 2 }, 10); msg += ' The rock breaks!'; }
+    if (node.rock <= 0) {
+      node.regen = performance.now() + 60000; game.reward('Miner', { 'Iron Ore': 2 }, 10);
+      msg += ' The rock breaks! +2 Iron Ore';
+      $q<HTMLButtonElement>(body, '#strike').disabled = true;
+      setTimeout(() => { if (dialog.open) dialog.close(); }, 700);
+    }
     $q(body, '#msg').textContent = msg; paint();
   };
   input(dialog, canvas, strike);
