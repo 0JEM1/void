@@ -6,11 +6,11 @@ import type { CompanionId, GuildId } from '../types/game';
 import { BESTIARY, bossIn } from '../data/bestiary';
 import { syncBonus, train, type Craft } from '../systems/masterySystem';
 import type { GearSlot, LifeSkill, QuickSlotItem, Stat, Track, CoopHit, CoopPlayer } from '../types/game';
-import { WATER, render } from './render';
+import { WATER, cam, render } from './render';
 import { BIOMES, ZONES, respawnIn } from '../data/worldMap';
 import type { SaveData } from '../types/game';
 type Kind = 'goblin' | 'dummy' | 'npc' | 'chest' | 'fire' | 'exit' | 'dungeon' | 'board' | 'timber' | 'vein' | 'water' | 'herb' | 'loom' | 'bench' | 'anvil';
-export interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number; hurt?: number; rock?: number; regen?: number }
+export interface Thing { kind: Kind; x: number; y: number; hp: number; posture: number; stagger: number; wind: number; cd: number; to?: string; name?: string; boss?: string; max?: number; hurt?: number; rock?: number; regen?: number; windMax?: number; hot?: boolean }
 const make = (kind: Kind, x: number, y: number): Thing => ({ kind, x, y, hp: kind === 'goblin' ? 70 : 60, posture: 0, stagger: 0, wind: 0, cd: 0 });
 const SPOTS = [[632, 320], [320, 8], [8, 200], [336, 632], [632, 80], [120, 8]];
 const COLORS: Record<Kind, string> = { goblin: '#6fa04a', dummy: '#b08850', npc: '#d9d2c3', chest: '#d9a441', fire: '#f06a2a', exit: '#7fe0ff', dungeon: '#3a1d52', board: '#8a6a3a', timber: '#5a8a3a', vein: '#8a8f9a', water: '#3a8ac0', herb: '#7ac07a', loom: '#c0a0d0', bench: '#a07040', anvil: '#555a66' };
@@ -168,12 +168,13 @@ export class Game {
     if ((g === 'wizards' && spell) || (g === 'clerics' && UNDEAD.includes(this.zone.enemy))) return dmg * (g === 'wizards' ? 1.2 : 1.25);
     return dmg;
   }
-  private struck(f: Thing) {
+  private struck(f: Thing, cut = 0) {
     const s = this.s, c = s.companionState, tank = s.activeCompanionId === 'grissenda';
     if (Math.random() < (s.stats.agi * 0.4 + s.stats.lck * 0.2) / 100) return this.log('You slip aside');
     let dmg = 11 + this.zone.tier * 3 + (f.name ? 6 : 0);
     if (f.boss) dmg = BESTIARY[f.boss].damage * (f.hp < f.max! / 2 ? 1.3 : 1);
     if (this.ward > 0) dmg /= 2;
+    dmg *= 1 - cut;
     if (c && c.hp > 0) {
       if (tank) dmg -= 3;
       if (Math.random() < (tank ? 0.6 : 0.2)) { c.hp = Math.max(0, c.hp - dmg); return this.log('Your companion takes the hit'); }
@@ -203,7 +204,7 @@ export class Game {
     }
   }
   input = { x: 0, y: 0, attack: false };
-  dashCd = 0; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
+  dashCd = 0; guardAt = -99; clock = 0; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
   private atk = 0; parryT = 0; private parryCd = 0; dodgeT = 0; face = { x: 1, y: 0 };
   constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); this.refreshAura(); }
   get zone() { return ZONES[this.s.currentZoneId] ?? ZONES.forest_road; }
@@ -326,7 +327,8 @@ export class Game {
       this.log(`Level ${s.level} reached`);
     }
   }
-  parry() { if (this.parryCd <= 0) { this.parryT = 0.25; this.parryCd = 0.6; } }
+  parry() { if (this.parryCd <= 0) { this.parryT = 0.25; this.parryCd = 0.45; this.guardAt = this.clock; } }
+  private enemyStr(f: Thing) { const t = this.zone.tier; return f.boss || f.name ? 25 + t * 25 : 10 + t * 12; }
   dodge() {
     if (this.dodgeT > 0 || this.s.currentAura < 8) return;
     this.s.currentAura -= 8 * Math.max(0.5, 1 - 0.04 * (this.s.skillMastery['Evasive Step']?.level ?? 0)); this.dodgeT = 0.3;
@@ -417,11 +419,11 @@ export class Game {
   }
   update(dt: number) {
     const s = this.s, p = s.position;
-    this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt;
+    this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt; this.clock += dt;
     if (this.auraActive > 0) { this.auraActive -= dt; if (this.auraActive <= 0) { this.auraCd = 60; this.log('Your aura fades'); } } else this.auraCd -= dt; this.stealth -= dt;
     s.skillSlots.forEach((k) => { if (k) k.remainingCooldownMs = Math.max(0, k.remainingCooldownMs - dt * 1000); });
     // screen direction to isometric world: up = northwest
-    let x = this.input.y + this.input.x / 2, y = this.input.y - this.input.x / 2;
+    let x = -this.input.x * cam.fz - this.input.y * cam.fx, y = this.input.x * cam.fx - this.input.y * cam.fz; // relative to the camera
     const len = Math.hypot(x, y);
     if (len) this.face = { x: x / len, y: y / len };
     const agi = this.dodgeT > 0 ? 140 : len ? 30 + s.stats.agi * 1.5 : 0;
@@ -465,18 +467,29 @@ export class Game {
     for (const f of this.foes) {
       if (f.kind !== 'goblin' || f.hp <= 0) continue;
       f.cd -= dt;
-      if (f.stagger > 0) { f.stagger -= dt; f.wind = 0; continue; }
+      if (f.stagger > 0) { f.stagger -= dt; f.wind = 0; f.hot = false; continue; }
       const d = this.dist(f);
-      if (f.wind > 0) {
+      if (f.hot) {
         f.wind -= dt;
-        if (f.wind > 0) continue;
+        if (f.wind > -0.05 * f.windMax!) continue;
+        f.hot = false; f.wind = 0;
         f.cd = 1.2;
         if (d > (f.boss ? 24 : 18) || this.dodgeT > 0 || this.stealth > 0) { this.practise(s.skillMastery, 'Evasive Step', 10); this.log('Evaded'); }
-        else if (this.parryT > 0) {
-          f.posture += 50 * (1 + 0.04 * (s.skillMastery['Parry & Deflect']?.level ?? 0)); this.practise(s.skillMastery, 'Parry & Deflect', 12); this.log('Deflected!');
-          if (f.posture >= (f.boss ? 200 : 100)) { f.posture = 0; f.stagger = 2.5; this.log('Enemy staggered'); }
-        } else { this.struck(f); }
-      } else if (d < (f.boss ? 20 : 14) && f.cd <= 0) f.wind = f.boss ? (f.hp < f.max! / 2 ? 0.6 : 1) : 0.7;
+        else {
+          const prog = (this.guardAt - (this.clock - 1.05 * f.windMax!)) / f.windMax!;
+          const gap = Math.max(0, this.enemyStr(f) - s.stats.str), pressed = prog >= 0 && prog <= 1.05;
+          if (pressed && prog >= 0.78) {
+            const neg = gap === 0 ? 1 : Math.max(0.25, 1 - 0.001 * gap), lvl = s.skillMastery['Parry & Deflect']?.level ?? 0;
+            f.posture += 50 * (1 + 0.04 * lvl); this.practise(s.skillMastery, 'Parry & Deflect', 12);
+            this.log(`Parried ${Math.round(neg * 100)}% of damage!`);
+            if (f.posture >= (f.boss ? 200 : 100)) { f.posture = 0; f.stagger = 2.5; this.log('Enemy staggered'); }
+            if (neg < 1) this.struck(f, neg);
+          } else if (pressed && s.currentAura >= 8) {
+            const cut = Math.max(0.15, 0.75 - 0.001 * gap);
+            s.currentAura -= 8; this.log(`Guarded! Reduced ${Math.round(cut * 100)}% damage`); this.struck(f, cut);
+          } else this.struck(f);
+        }
+      } else if (d < (f.boss ? 20 : 14) && f.cd <= 0) { f.windMax = f.wind = f.boss ? (f.hp < f.max! / 2 ? 0.8 : 1.2) : 0.9; f.hot = true; }
       else if (d < (f.boss ? 45 : f.name ? 200 : s.joinedGuild === 'seventh_house' ? 40 : 55) && d >= 12) { const nx = f.x + ((p.x - f.x) / d) * 22 * dt, ny = f.y + ((p.y - f.y) / d) * 22 * dt; if (!this.solid(nx, f.y)) f.x = nx; if (!this.solid(f.x, ny)) f.y = ny; }
     }
     if (s.currentHp <= 0) { this.restore(); p.x = 100; p.y = 320; this.foes.forEach((e) => { if (e.boss && e.hp > 0) { e.hp = e.max!; e.posture = 0; } }); this.log('You fell and woke by the campfire'); }

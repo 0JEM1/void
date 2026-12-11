@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { BESTIARY } from '../data/bestiary';
 import { disciplineOf } from '../data/creationData';
 import { HUBS } from '../data/quests';
@@ -5,172 +6,262 @@ import { BIOMES, PORTS, ZONES } from '../data/worldMap';
 import type { Game, Thing } from './engine';
 
 export const WATER = [...PORTS, 'sunken', 'fountain', 'liurnia', 'undine'];
-const TUNIC: Record<string, string> = { Warrior: '#4a6fa5', Mage: '#7c4dbd', Rogue: '#2f8f63' };
+/** Third-person camera state. fx/fz is the ground direction the camera faces; movement is relative to it. */
+export const cam = { yaw: 0, zoom: 1, fx: 0, fz: -1 };
+const TUNIC: Record<string, number> = { Warrior: 0x4a6fa5, Mage: 0x7c4dbd, Rogue: 0x2f8f63 };
 const LABEL: Record<string, string> = { timber: 'Ancient Timber', vein: 'Ore Vein', water: 'Fishing Spot', herb: 'Wild Herbs', loom: 'Loom', bench: 'Workbench', anvil: 'Anvil', fire: 'Campfire', npc: 'Traveller', board: 'Town Hall', chest: 'Chest', dungeon: 'Sealed Entrance' };
 const OUT = '#090a10';
-type P = readonly [number, number];
-const iso = (x: number, y: number): P => [x - y, (x + y) / 2];
+const mat = (c: string | number, extra: object = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...extra });
+const hashColor = (s: string) => new THREE.Color().setHSL(([...s].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % 360) / 360, 0.55, 0.5);
+function cube(parent: any, w: number, h: number, d: number, c: string | number, x = 0, y = 0, z = 0, extra: object = {}) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c, extra));
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m);
+  return m;
+}
+const cone = (parent: any, r: number, h: number, c: string | number, x: number, y: number, z: number, seg = 8) => {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), mat(c)); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m;
+};
+
+/** R6-style blocky humanoid, about 20 units tall. */
+function makeRig(tunic: string | number, skin: string | number, hair: string | number) {
+  const g = new THREE.Group(), r: any = { g, weapon: '', helm: '' };
+  r.torso = cube(g, 8, 8, 4, tunic, 0, 12, 0);
+  r.head = cube(g, 4, 4, 4, skin, 0, 18, 0); cube(r.head, 4.4, 1.4, 4.4, hair, 0, 2, 0); cube(r.head, 0.7, 0.7, 0.3, 0x090a10, 1, 0.3, 2.1);
+  const limb = (w: number, h: number, c: string | number, x: number, y: number) => { const pv = new THREE.Group(); pv.position.set(x, y, 0); g.add(pv); cube(pv, w, h, w, c, 0, -h / 2, 0); return pv; };
+  r.la = limb(2.5, 8, skin, -5.3, 16); r.ra = limb(2.5, 8, skin, 5.3, 16); r.ll = limb(3.5, 8, 0x3a2a20, -2, 8); r.rl = limb(3.5, 8, 0x3a2a20, 2, 8);
+  return r;
+}
+function makeBeast(c: string | number) {
+  const g = new THREE.Group(), r: any = { g, legs: [] as any[] };
+  cube(g, 7, 7, 14, c, 0, 8, 0);
+  const h = cube(g, 6, 6, 6, c, 0, 10, 9); cube(h, 1, 3, 1, 0xddd6c8, -2, 4, 0); cube(h, 1, 3, 1, 0xddd6c8, 2, 4, 0); cube(h, 1.2, 1.2, 0.5, 0xff4040, 1.6, 1, 3.1);
+  for (const [x, z] of [[-2.5, 4.5], [2.5, 4.5], [-2.5, -4.5], [2.5, -4.5]]) { const pv = new THREE.Group(); pv.position.set(x, 5, z); g.add(pv); cube(pv, 2, 5, 2, c, 0, -2.5, 0); r.legs.push(pv); }
+  return r;
+}
+function pose(r: any, moving: boolean, t: number, attack: boolean, raise = false) {
+  const sw = moving ? Math.sin(t * 10) * 0.9 : 0;
+  if (r.legs) { r.legs.forEach((l: any, i: number) => { l.rotation.x = i % 2 ? -sw : sw; }); return; }
+  r.ll.rotation.x = sw; r.rl.rotation.x = -sw; r.la.rotation.x = -sw;
+  r.ra.rotation.x = attack ? -1.4 + Math.sin(t * 22) * 1.1 : raise ? -2.6 : sw;
+  r.torso.scale.y = 1 + (moving ? 0 : Math.sin(t * 2) * 0.02);
+}
+function holds(r: any, w: string) {
+  if (r.weapon === w) return;
+  r.weapon = w;
+  if (r.wm) r.ra.remove(r.wm);
+  const d = disciplineOf(w), m = (r.wm = new THREE.Group());
+  r.ra.add(m); m.position.set(0, -8, 1.5);
+  if (!w) cube(m, 3, 3, 3, 0xddd6c8);
+  else if (d === 'Archery') { const bow = new THREE.Mesh(new THREE.TorusGeometry(6, 0.4, 4, 12, Math.PI), mat(0xa5703f)); bow.rotation.z = Math.PI / 2; m.add(bow); }
+  else if (d === 'Spellcraft' || /Staff/.test(w)) { cube(m, 0.8, 18, 0.8, 0x8a5e38, 0, 4, 0); cube(m, 2.2, 2.2, 2.2, 0x7fe0ff, 0, 13.5, 0, { emissive: 0x2288aa }); }
+  else { const len = d === 'Daggers' ? 6 : 12; cube(m, 0.9, len, 1.6, 0xd7dde8, 0, len / 2 + 1, 0); cube(m, 4, 0.8, 1, 0x8a5e38, 0, 1, 0); if (d === 'Heavy Arms') cube(m, 6, 4, 1.4, 0xaab2c0, 0, len, 0); }
+}
+const tree = (parent: any, x: number, z: number, s = 1) => {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); parent.add(g);
+  cube(g, 3, 14, 3, 0x6b4a2e, 0, 7, 0); cone(g, 11, 20, 0x1f5a32, 0, 22, 0); cone(g, 8, 18, 0x2a7040, 0, 34, 0);
+  return g;
+};
+
+function buildProps(S: any, game: Game, grp: any) {
+  S.flames = []; S.npcs = [];
+  for (const t of game.props) {
+    const g = new THREE.Group(); g.position.set(t.x, 0, t.y); grp.add(g);
+    switch (t.kind) {
+      case 'fire': {
+        cube(g, 8, 1.6, 1.6, 0x6b4a2e, 0, 0.8, 0); cube(g, 1.6, 1.6, 8, 0x6b4a2e, 0, 1.6, 0);
+        const flame = cone(g, 2.6, 7, 0xff8a2a, 0, 5, 0, 6); flame.material.emissive.setHex(0xff5a00);
+        const light = new THREE.PointLight(0xff8a3a, 2.5, 110); light.position.y = 9; g.add(light); S.flames.push({ flame, light }); break;
+      }
+      case 'chest': cube(g, 10, 6, 7, 0x8a5e38, 0, 3, 0); cube(g, 10.4, 2.4, 7.4, 0xa5703f, 0, 7, 0); cube(g, 1.6, 3, 0.5, 0xe8c547, 0, 5, 3.6); break;
+      case 'exit': {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 46, 20, 1, true), mat(0x22d3ee, { emissive: 0x22d3ee, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+        col.position.y = 23; g.add(col); const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 0.9, 8, 24), mat(0xc9f4ff, { emissive: 0x88ddee })); ring.rotation.x = Math.PI / 2; ring.position.y = 1; g.add(ring); break;
+      }
+      case 'npc': { const r = makeRig(0xb9a36a, 0xe4c4a8, 0x4a3a2a); g.add(r.g); S.npcs.push(r); break; }
+      case 'timber': g.remove(); grp.remove(g); tree(grp, t.x, t.y, 1.5); break;
+      case 'vein': cube(g, 16, 8, 14, 0x6d717c, 0, 4, 0); cube(g, 10, 7, 9, 0x868b97, 1, 10, 1); cube(g, 2, 8, 2, 0x7fe0ff, -2, 15, 0, { emissive: 0x2288aa }); cube(g, 2, 4, 2, 0xe8c547, 4, 12, 2); break;
+      case 'herb': for (let i = 0; i < 4; i++) cone(g, 1.6, 6, 0x4caf50, (i - 1.5) * 3, 3, (i % 2) * 2, 5); break;
+      case 'water': { const ring = new THREE.Mesh(new THREE.TorusGeometry(5, 0.4, 6, 20), mat(0xbfe9ff)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.4; g.add(ring); cube(g, 1.6, 1.6, 1.6, 0xe8453c, 0, 1, 0); break; }
+      case 'anvil': cube(g, 6, 5, 6, 0x3b3f4a, 0, 2.5, 0); cube(g, 14, 4, 6, 0x8a8f9c, 0, 7, 0); break;
+      case 'bench': cube(g, 16, 2, 8, 0xa5703f, 0, 8, 0); cube(g, 2, 8, 2, 0x6b4a2e, -6, 4, 0); cube(g, 2, 8, 2, 0x6b4a2e, 6, 4, 0); break;
+      case 'loom': cube(g, 2, 18, 2, 0x8a5e38, -7, 9, 0); cube(g, 2, 18, 2, 0x8a5e38, 7, 9, 0); cube(g, 16, 2, 2, 0x8a5e38, 0, 18, 0); cube(g, 11, 10, 1, 0xc0a0d0, 0, 10, 0); break;
+      case 'board': cube(g, 2, 14, 2, 0x6b4a2e, -8, 7, 0); cube(g, 2, 14, 2, 0x6b4a2e, 8, 7, 0); cube(g, 22, 12, 1.5, 0xa5703f, 0, 16, 0); cube(g, 6, 7, 0.5, 0xe8e0c8, -4, 16, 0.9); cube(g, 6, 6, 0.5, 0xe8e0c8, 5, 15, 0.9); break;
+      case 'dungeon': cube(g, 24, 22, 8, 0x4d4b58, 0, 11, 0); cube(g, 14, 16, 8.4, 0x1a0f2e, 0, 8, 0); break;
+    }
+  }
+}
+function buildZone(S: any, game: Game) {
+  const z = game.zone, wet = WATER.includes(z.id), town = HUBS.includes(z.id);
+  if (S.zone) S.scene.remove(S.zone);
+  const grp = (S.zone = new THREE.Group()); S.scene.add(grp);
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d')!, k = 1024 / 640, R = (x: number, y: number, w: number, h: number, col: string) => { g.fillStyle = col; g.fillRect(x * k, y * k, w * k, h * k); };
+  R(0, 0, 640, 640, BIOMES[z.biome][0]);
+  for (let i = 0; i < 500; i++) R(Math.random() * 640, Math.random() * 640, 7, 7, BIOMES[z.biome][1]);
+  R(320, 0, 16, 640, '#6b5236'); R(0, 320, 640, 16, '#6b5236');
+  if (town) R(32, 224, 352, 288, '#7b757d');
+  if (wet) R(0, 528, 640, 16, '#c2a878');
+  R(384, 96, 16, 16, '#5b2a3a');
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(640, 640), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(320, 0, 320); ground.receiveShadow = true; grp.add(ground);
+  S.water = null;
+  if (wet) {
+    S.water = new THREE.Mesh(new THREE.PlaneGeometry(640, 96), new THREE.MeshStandardMaterial({ color: 0x2c7da0, roughness: 0.2, transparent: true, opacity: 0.88 }));
+    S.water.rotation.x = -Math.PI / 2; S.water.position.set(320, -0.5, 592); grp.add(S.water);
+    cube(grp, 32, 1.6, 112, 0x8a5e38, 176, 0.1, 584); cube(grp, 32, 1.6, 112, 0x8a5e38, 336, 0.1, 584);
+  }
+  for (const b of game.buildings) {
+    cube(grp, b.w, 34, b.d, 0xc9b48a, b.x, 17, b.y); cube(grp, 8, 14, 1, 0x5a3d26, b.x, 7, b.y + b.d / 2 + 0.3);
+    const pv = new THREE.Group(); pv.position.set(b.x, 34 + 11, b.y); pv.scale.x = b.w / b.d; grp.add(pv);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(b.d * 0.78, 22, 4), mat(b.roof)); roof.rotation.y = Math.PI / 4; roof.castShadow = true; pv.add(roof);
+  }
+  for (let k2 = 0; k2 < 90; k2++) {
+    const x = ((k2 * 97 + 23) % 600) + 20, y = ((k2 * 57 + ((k2 * k2 * 13) % 160) + 17) % 600) + 20;
+    if ((x < 400 && y > 180 && y < 540) || Math.abs(x - 328) < 24 || Math.abs(y - 328) < 24 || (wet && y > 500)) continue;
+    tree(grp, x, y, 0.9 + (k2 % 5) * 0.12);
+  }
+  buildProps(S, game, grp);
+  const sky = new THREE.Color(BIOMES[z.biome][1]).lerp(new THREE.Color(0x9ec8ff), 0.7);
+  S.scene.background = sky; S.scene.fog = new THREE.Fog(sky, 160, 520);
+  S.grass.material.color = new THREE.Color(BIOMES[z.biome][1]).offsetHSL(0, 0.12, 0.08);
+  S.zoneKey = z.id; S.propsRef = game.props; S.bRef = game.buildings;
+}
+const onPath = (game: Game, x: number, z: number, town: boolean, wet: boolean) =>
+  (x >= 316 && x <= 340) || (z >= 316 && z <= 340) || (town && x > 28 && x < 388 && z > 220 && z < 516) || (wet && z > 524) || x < 0 || z < 0 || x > 640 || z > 640
+  || game.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 4 && Math.abs(z - b.y) < b.d / 2 + 4);
+
+let S: any;
+function init(overlay: HTMLCanvasElement) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.id = 'gl'; document.body.prepend(renderer.domElement);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 1, 1000);
+  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x3a4a2a, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 400 });
+  sun.shadow.camera.updateProjectionMatrix();
+  scene.add(sun, sun.target);
+  const N = 2600, grass = new THREE.InstancedMesh(new THREE.ConeGeometry(0.6, 4, 3), mat(0x4caf50), N);
+  grass.frustumCulled = false; scene.add(grass);
+  const seeds = Array.from({ length: N }, () => [Math.random() * 300, Math.random() * 300, 0.6 + Math.random() * 1.2, Math.random() * 6]);
+  let drag = false;
+  overlay.addEventListener('pointerdown', (e) => { if (e.button === 2) { drag = true; overlay.setPointerCapture(e.pointerId); } });
+  overlay.addEventListener('pointerup', () => { drag = false; });
+  overlay.addEventListener('pointermove', (e) => { if (drag) cam.yaw -= e.movementX * 0.006; });
+  overlay.addEventListener('wheel', (e) => { cam.zoom = Math.max(0.5, Math.min(2, cam.zoom * (1 + e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+  addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('game') || document.querySelector('dialog')) return;
+    if (e.key === '[') cam.yaw -= 0.15; if (e.key === ']') cam.yaw += 0.15;
+  });
+  S = { renderer, scene, camera, sun, grass, seeds, rigs: new Map(), foes: new Map(), v: new THREE.Vector3(), dummy: new THREE.Object3D(), zoneKey: '' };
+}
+const classOf = (race: string) => /Mage|Rogue/.exec(race)?.[0] ?? 'Warrior';
 
 export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: number) {
-  const s = game.s, p = s.position, z = game.zone, now = performance.now();
-  const town = HUBS.includes(z.id), wet = WATER.includes(z.id), Z = w < 700 ? 3 : 4, SZ = w < 700 ? 2 : 3;
-  const [cx, cy] = iso(p.x, p.y), ox = Math.round(w / 2 - cx * Z), oy = Math.round(h / 2 - cy * Z);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0d0b1a'; g.fillRect(0, 0, w, h);
-  g.setTransform(Z, 0, 0, Z, ox, oy);
-  const quad = (pts: P[], c: string) => { g.fillStyle = c; g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.fill(); };
-  for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) {
-    const odd = (i + j) % 2;
-    let c = BIOMES[z.biome][odd];
-    if (i === 20 || j === 20) c = odd ? '#6b5236' : '#75593b';
-    if (town && i >= 2 && i < 24 && j >= 14 && j < 32) c = odd ? '#6f6a72' : '#7b757d';
-    if (i === 24 && j === 6) c = '#5b2a3a';
-    if (wet && j === 33) c = '#c2a878';
-    if (wet && j > 33) c = (i + j + Math.floor(now / 600)) % 2 ? '#1b4965' : '#2c7da0';
-    if (wet && j >= 33 && [10, 11, 20, 21].includes(i)) c = j % 2 ? '#7a5230' : '#8a5e38';
-    const x = i * 16, y = j * 16;
-    quad([iso(x, y), iso(x + 16, y), iso(x + 16, y + 16), iso(x, y + 16)], c);
-  }
-  const world = () => g.setTransform(Z, 0, 0, Z, ox, oy);
-  let flip = false;
-  const at = (x: number, y: number, left = false) => {
-    const [a, b] = iso(x, y);
-    g.setTransform(SZ, 0, 0, SZ, Math.round(ox + a * Z), Math.round(oy + b * Z)); flip = left;
-  };
-  const box = (dx: number, dy: number, bw: number, bh: number, c: string) => {
-    const x = flip ? -dx - bw : dx, e = 1 / SZ;
-    g.fillStyle = OUT; g.fillRect(x - e, dy - e, bw + 2 * e, bh + 2 * e);
-    g.fillStyle = c; g.fillRect(x, dy, bw, bh);
-  };
-  const shadow = (r: number) => { g.fillStyle = '#0006'; g.fillRect(-r, -1, r * 2, 3); };
-  const hit = (t: Thing) => now - (t.hurt ?? 0) < 90;
+  if (!S) init(g.canvas);
+  const s = game.s, p = s.position, z = game.zone, t = performance.now() / 1000, town = HUBS.includes(z.id), wet = WATER.includes(z.id);
+  if (S.zoneKey !== z.id || S.propsRef !== game.props || S.bRef !== game.buildings) buildZone(S, game);
+  const { renderer, camera, scene } = S;
+  if (S.w !== w || S.h !== h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); S.w = w; S.h = h; }
 
-  const hero = (x: number, y: number, color: string, cls: string, weapon: string, moving: boolean, left: boolean, attack: boolean, parry: boolean, aura = false) => {
-    at(x, y, left); shadow(6);
-    const step = moving ? Math.floor(now / 130) % 2 : 0, bob = moving ? step : Math.floor(now / 600) % 2, hy = -9 + bob;
-    box(-4, -3 - step, 3, 3, '#3a2a20'); box(1, -3 - (moving ? 1 - step : 0), 3, 3, '#3a2a20');
-    box(-4, -11 + bob, 8, 8, color);
-    box(-3, -17 + bob, 6, 6, '#e4c4a8');
-    box(-3, -18 + bob, 6, 2, cls === 'Warrior' ? '#6b3f22' : color);
-    if (cls === 'Mage') box(-1, -22 + bob, 3, 4, color);
-    if (cls === 'Rogue') box(-4, -17 + bob, 2, 6, color);
-    box(1, -15 + bob, 1, 1, OUT);
-    const d = disciplineOf(weapon);
-    if (!weapon || weapon === 'Unarmed') box(4, hy, 2, 2, '#ddd6c8');
-    else if (d === 'Archery') { box(6, hy - 5, 1, 11, '#a5703f'); box(4, hy - 5, 2, 1, '#a5703f'); box(4, hy + 5, 2, 1, '#a5703f'); }
-    else if (d === 'Spellcraft' || /Staff/.test(weapon)) { box(5, hy - 8, 1, 13, '#8a5e38'); box(4, hy - 10, 3, 3, '#7fe0ff'); }
-    else {
-      const len = d === 'Daggers' ? 4 : 9;
-      box(5, hy, 2, 2, '#8a5e38'); box(5, hy - len, 2, len, '#d7dde8');
-      if (d === 'Heavy Arms') box(3, hy - 9, 6, 4, '#aab2c0');
-    }
-    if (attack) for (let k = 0; k < 4; k++) { const a = -1.2 + ((Math.floor(now / 60) + k) % 5) * 0.5; box(Math.round(7 + Math.cos(a) * 7), Math.round(hy + Math.sin(a) * 7), 2, 2, '#fff7c2'); }
-    if (aura) {
-      g.fillStyle = Math.floor(now / 150) % 2 ? '#ffd34d' : '#e0334c';
-      g.fillRect(-8, -24 + bob, 16, 1); g.fillRect(-8, 1, 16, 1); g.fillRect(-8, -24 + bob, 1, 25); g.fillRect(7, -24 + bob, 1, 25);
-      for (let k = 0; k < 6; k++) g.fillRect(-7 + ((k * 5 + Math.floor(now / 90)) % 14), -((now / 40 + k * 9) % 26), 1, 2);
-      box(6, hy - 9, 1, 9, '#ffd34d');
-    }
-    if (parry) { box(7, hy - 7, 3, 11, '#9fe8ff'); box(8, hy - 10, 1, 2, '#ffffff'); }
-  };
-  const foe = (f: Thing) => {
-    at(f.x, f.y, p.x - p.y < f.x - f.y);
-    const kind = BESTIARY[f.boss ?? f.name ?? z.enemy]?.category, bob = Math.floor(now / 400) % 2;
-    const skin = hit(f) ? '#ffffff' : f.stagger > 0 ? '#fff3b0' : f.boss ? '#8a1f3a' : z.enemy === 'Goblin' ? '#6fa04a' : '#9a7a62';
-    if (f.boss) {
-      g.fillStyle = '#e8c54733'; g.fillRect(-13, -35, 26, 35); shadow(11);
-      box(-7, -6, 5, 6, '#33303a'); box(2, -6, 5, 6, '#33303a'); box(-8, -19 + bob, 16, 13, skin);
-      box(-12, -19 + bob, 5, 6, '#aab2c0'); box(7, -19 + bob, 5, 6, '#aab2c0'); box(-5, -27 + bob, 10, 8, '#e4c4a8');
-      box(-5, -30 + bob, 10, 3, '#e8c547'); box(-5, -33 + bob, 2, 3, '#e8c547'); box(3, -33 + bob, 2, 3, '#e8c547'); box(12, -30, 3, 28, '#d7dde8');
-    } else if (kind === 'Beasts & Monsters') {
-      shadow(8); box(-7, -3, 2, 3, skin); box(3, -3, 2, 3, skin); box(-8, -10 + bob, 14, 7, skin); box(4, -14 + bob, 7, 7, skin); box(9, -12 + bob, 1, 1, '#ff4040');
-    } else {
-      shadow(6); box(-4, -4, 3, 4, '#3a2a20'); box(1, -4, 3, 4, '#3a2a20'); box(-6, -12 + bob, 12, 8, '#5a4030'); box(-4, -19 + bob, 8, 7, skin);
-      if (z.enemy === 'Goblin') { box(-6, -21 + bob, 2, 4, '#ddd6c8'); box(4, -21 + bob, 2, 4, '#ddd6c8'); } else box(-5, -21 + bob, 10, 3, '#3b3350');
-      box(1, -16 + bob, 2, 1, OUT); box(7, -17 + bob, 2, 11, '#aab2c0');
-    }
-    if (f.wind > 0) box(7, f.boss ? -36 : -22, 3, 3, '#ff4040');
-  };
-  const tree = (x: number, y: number) => { at(x, y); shadow(8); box(-2, -9, 4, 9, '#6b4a2e'); box(-10, -18, 20, 9, '#1f5a32'); box(-7, -25, 14, 7, '#2a7040'); box(-4, -30, 8, 5, '#378a4e'); };
-  const prop = (t: Thing) => {
-    if (t.kind === 'npc') return hero(t.x, t.y, '#b9a36a', 'Rogue', '', false, false, false, false);
-    if (t.kind === 'timber') { tree(t.x, t.y); return box(-4, -6, 8, 2, '#e8c547'); }
-    at(t.x, t.y);
-    const f = Math.floor(now / 110) % 3;
-    switch (t.kind) {
-      case 'fire': box(-6, -2, 12, 2, '#6b4a2e'); box(-3, -8 - f, 6, 6 + f, '#f06a2a'); box(-1, -4 - f, 3, 3, '#ffd34d'); break;
-      case 'vein': shadow(8); box(-8, -7, 16, 7, '#6d717c'); box(-4, -11, 9, 4, '#868b97'); box(-2, -14, 2, 4, '#7fe0ff'); box(3, -9, 2, 3, '#e8c547'); break;
-      case 'herb': box(-5, -3, 3, 3, '#4caf50'); box(0, -6, 3, 6, '#66bb6a'); box(4, -3, 3, 3, '#4caf50'); box(0, -8, 3, 2, '#f2a0c0'); break;
-      case 'water': box(-6 - f, -1, 3, 1, '#bfe9ff'); box(4 + f, -1, 3, 1, '#bfe9ff'); box(-1, -4, 2, 3, '#e8453c'); break;
-      case 'chest': shadow(7); box(-7, -7, 14, 7, '#8a5e38'); box(-7, -10, 14, 3, '#a5703f'); box(-1, -8, 2, 4, '#e8c547'); break;
-      case 'anvil': shadow(7); box(-3, -4, 6, 4, '#3b3f4a'); box(-7, -8, 14, 4, '#8a8f9c'); break;
-      case 'bench': shadow(9); box(-8, -4, 2, 4, '#6b4a2e'); box(6, -4, 2, 4, '#6b4a2e'); box(-9, -7, 18, 3, '#a5703f'); box(-4, -9, 6, 2, '#aab2c0'); break;
-      case 'loom': shadow(7); box(-7, -16, 2, 16, '#8a5e38'); box(5, -16, 2, 16, '#8a5e38'); box(-5, -16, 10, 2, '#8a5e38'); box(-4, -13, 8, 9, '#c0a0d0'); break;
-      case 'board': box(-8, -6, 2, 6, '#6b4a2e'); box(6, -6, 2, 6, '#6b4a2e'); box(-10, -17, 20, 11, '#a5703f'); box(-7, -15, 5, 6, '#e8e0c8'); box(2, -14, 5, 5, '#e8e0c8'); break;
-      case 'dungeon': box(-10, -18, 20, 18, '#4d4b58'); box(-6, -13, 12, 13, '#1a0f2e'); break;
-      case 'exit': box(-1, -14, 2, 14, '#8a5e38'); box(-8, -20, 16, 7, f ? '#7fe0ff' : '#c9f4ff'); break;
-      case 'dummy': shadow(6); box(-1, -8, 2, 8, '#6b4a2e'); box(-4, -16, 8, 8, hit(t) ? '#ffffff' : '#c9a45c'); box(-8, -14, 4, 2, '#6b4a2e'); box(4, -14, 4, 2, '#6b4a2e'); box(-3, -23, 6, 6, '#d9b86c'); break;
-    }
-  };
-  const house = (b: Game['buildings'][number]) => {
-    const { x, y } = b, hw = b.w / 2, hd = b.d / 2, up = ([u, v]: P, n: number): P => [u, v - n];
-    const a = iso(x - hw, y + hd), r = iso(x + hw, y + hd), c = iso(x + hw, y - hd), d = iso(x - hw, y - hd), top = up(iso(x, y), 56);
-    quad([a, r, up(r, 34), up(a, 34)], '#c9b48a'); quad([r, c, up(c, 34), up(r, 34)], '#a8956f');
-    g.strokeStyle = '#5a3d26'; g.lineWidth = 1.5;
-    for (const [from, to] of [[a, up(a, 34)], [r, up(r, 34)], [c, up(c, 34)], [up(a, 17), up(r, 17)]] as [P, P][]) { g.beginPath(); g.moveTo(...from); g.lineTo(...to); g.stroke(); }
-    quad([up(a, 34), up(r, 34), top], b.roof); quad([up(r, 34), up(c, 34), top], b.roof); quad([up(r, 34), up(c, 34), top], '#0004');
-    quad([up(d, 34), up(a, 34), top], b.roof);
-    quad([iso(x - 5, y + hd), iso(x + 5, y + hd), up(iso(x + 5, y + hd), 22), up(iso(x - 5, y + hd), 22)], '#5a3d26');
-  };
+  // over-the-shoulder camera
+  const ox = (11 * Math.cos(cam.yaw) + 37.5 * Math.sin(cam.yaw)) * cam.zoom, oz = (-11 * Math.sin(cam.yaw) + 37.5 * Math.cos(cam.yaw)) * cam.zoom, len = Math.hypot(ox, oz);
+  cam.fx = -ox / len; cam.fz = -oz / len;
+  camera.position.set(p.x + ox, 21 * cam.zoom, p.y + oz);
+  camera.lookAt(p.x - cam.fz * 6, 11, p.y + cam.fx * 6);
+  S.sun.position.set(p.x + 90, 150, p.y + 60); S.sun.target.position.set(p.x, 0, p.y);
 
-  const list: [number, () => void][] = [];
-  const add = (x: number, y: number, fn: () => void) => list.push([x + y, fn]);
-  game.buildings.forEach((b) => add(b.x, b.y, () => house(b)));
-  for (let k = 0; k < 90; k++) {
-    const x = ((k * 97 + 23) % 600) + 20, y = ((k * 57 + ((k * k * 13) % 160) + 17) % 600) + 20;
-    if ((x < 400 && y > 180 && y < 540) || Math.abs(x - 328) < 24 || Math.abs(y - 328) < 24 || (wet && y > 500)) continue;
-    add(x, y, () => tree(x, y));
-  }
-  game.props.forEach((t) => add(t.x, t.y, () => prop(t)));
-  const alive = game.foes.filter((f) => f.hp > 0);
-  alive.forEach((f) => add(f.x, f.y, () => (f.kind === 'dummy' ? prop(f) : foe(f))));
-  const moving = !!(game.input.x || game.input.y), face = game.face;
-  add(p.x, p.y, () => {
-    if (game.dodgeT > 0 || now - game.dashAt < 300) { at(p.x - face.x * 12, p.y - face.y * 12); box(-5, -3, 4, 3, '#b8ab95'); box(2, -5, 3, 3, '#d6ccb8'); }
-    hero(p.x, p.y, game.dodgeT > 0 ? '#ddd6c8' : TUNIC[s.mainClass], s.mainClass, s.weapon ?? '', moving, face.x - face.y < 0, game.input.attack, game.parryT > 0, game.auraActive > 0);
+  // grass blades wrap around the player
+  const R = 150, wrap = (v: number, c: number) => c + ((((v - c + R) % (2 * R)) + 2 * R) % (2 * R)) - R;
+  S.seeds.forEach(([sx, sz, hh, ph]: number[], i: number) => {
+    const x = wrap(sx + Math.floor(p.x / 300) * 300, p.x), zz = wrap(sz + Math.floor(p.y / 300) * 300, p.y), d = S.dummy;
+    if (onPath(game, x, zz, town, wet)) d.scale.set(0, 0, 0);
+    else { d.position.set(x, 2 * hh, zz); d.rotation.set(0, ph, Math.sin(t * 1.6 + x * 0.08) * 0.28); d.scale.set(1, hh, 1); }
+    d.updateMatrix(); S.grass.setMatrixAt(i, d.matrix);
   });
-  game.peers.forEach((o) => {
-    const cls = /Mage|Rogue/.exec(o.race)?.[0] ?? 'Warrior';
-    add(o.x, o.y, () => hero(o.x, o.y, TUNIC[cls], cls, o.weapon, false, false, o.attacking, false));
-  });
-  if (s.companionState?.hp) { const c = game.pal; add(c.x, c.y, () => hero(c.x, c.y, '#c0628a', 'Warrior', 'Longsword', moving, face.x - face.y < 0, false, false)); }
-  list.sort((a, b) => a[0] - b[0]).forEach(([, fn]) => { fn(); world(); });
+  S.grass.instanceMatrix.needsUpdate = true;
+  S.flames.forEach((f: any, i: number) => { f.light.intensity = 2.2 + Math.sin(t * 12 + i) * 0.6 + Math.random() * 0.3; f.flame.scale.y = 1 + Math.sin(t * 14 + i) * 0.2; });
+  if (S.water) S.water.material.color.setHSL(0.55, 0.5, 0.36 + 0.05 * Math.sin(t * 2));
+  S.npcs.forEach((r: any) => pose(r, false, t, false));
 
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.font = "11px 'Pixelify Sans', monospace"; g.textAlign = 'center';
-  const text = (x: number, y: number, lift: number, str: string, color: string): P => {
-    const [a, b] = iso(x, y), sx = Math.round(a * Z + ox), sy = Math.round(b * Z + oy - lift * SZ);
-    g.fillStyle = OUT; g.fillText(str, sx + 1, sy + 1); g.fillStyle = color; g.fillText(str, sx, sy);
-    return [sx, sy];
+  // characters
+  const seen = new Set<any>();
+  const place = (key: any, make: () => any, x: number, y: number, face: number, moving: boolean, attack: boolean) => {
+    let r = S.rigs.get(key);
+    if (!r) { r = make(); S.rigs.set(key, r); scene.add(r.g); }
+    seen.add(key);
+    const moved = Math.hypot((r.lx ?? x) - x, (r.ly ?? y) - y) > 0.05; r.lx = x; r.ly = y;
+    r.g.position.set(x, 0, y); r.g.rotation.y = face;
+    r.moved = moving || moved;
+    if (!r.dummy) pose(r, r.moved, t, attack);
+    return r;
   };
-  const bar = (x: number, y: number, ratio: number, color: string, tall = 4) => {
-    g.fillStyle = OUT; g.fillRect(x - 19, y - 1, 38, tall + 2);
-    g.fillStyle = color; g.fillRect(x - 18, y, 36 * Math.max(0, Math.min(1, ratio)), tall);
+  const faceTo = (x: number, y: number) => Math.atan2(x, y);
+  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.input.attack);
+  holds(me, s.weapon ?? '');
+  me.torso.material.color.set(s.equippedGear.chest ? hashColor(s.equippedGear.chest) : TUNIC[s.mainClass]);
+  if (me.helm !== (s.equippedGear.head ?? '')) { if (me.helmMesh) me.head.remove(me.helmMesh); me.helm = s.equippedGear.head ?? ''; me.helmMesh = me.helm ? cube(me.head, 4.8, 2.2, 4.8, hashColor(me.helm).getHex(), 0, 2.3, 0) : null; }
+  if (!me.aura) { me.aura = new THREE.Mesh(new THREE.SphereGeometry(13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.22 })); me.aura.position.y = 11; me.g.add(me.aura); }
+  me.aura.visible = game.auraActive > 0;
+  if (game.parryT > 0) { if (!me.shield) { me.shield = cube(me.g, 12, 14, 0.8, 0x9fe8ff, 0, 12, 6, { transparent: true, opacity: 0.5, emissive: 0x66ccee }); } me.shield.visible = true; } else if (me.shield) me.shield.visible = false;
+  for (const o of game.peers) { const c = classOf(o.race); const r = place(o.id, () => makeRig(TUNIC[c], 0xe4c4a8, TUNIC[c]), o.x, o.y, 0, false, o.attacking); holds(r, o.weapon === 'Unarmed' ? '' : o.weapon); }
+  if (s.companionState?.hp) place('pal', () => makeRig(0xc0628a, 0xe4c4a8, 0x4a3a2a), game.pal.x, game.pal.y, faceTo(game.pal.x - p.x, game.pal.y - p.y) + Math.PI, false, false);
+  for (const f of game.foes) {
+    if (f.hp <= 0) continue;
+    const beast = BESTIARY[f.boss ?? f.name ?? z.enemy]?.category === 'Beasts & Monsters';
+    const r = place(f, () => {
+      if (f.kind === 'dummy') { const o = { g: new THREE.Group(), ra: null, torso: null } as any; cube(o.g, 2, 16, 2, 0x6b4a2e, 0, 8, 0); cube(o.g, 14, 2, 2, 0x6b4a2e, 0, 14, 0); cube(o.g, 7, 8, 7, 0xc9a45c, 0, 12, 0); o.dummy = true; return o; }
+      const o = beast ? makeBeast(f.boss ? 0x5a1a2a : 0x7a5a3a) : makeRig(f.boss ? 0x8a1f3a : 0x5a4030, z.enemy === 'Goblin' && !f.boss ? 0x6fa04a : 0x9a7a62, 0x222222);
+      if (!beast) { cube(o.head, 0.9, 2.4, 0.9, 0xddd6c8, -2.2, 2.6, 0); cube(o.head, 0.9, 2.4, 0.9, 0xddd6c8, 2.2, 2.6, 0); }
+      if (f.boss) { o.g.scale.setScalar(1.9); cube(o.head ?? o.g, 4.6, 1.2, 4.6, 0xe8c547, 0, 3.4, 0, { emissive: 0x806000 }); }
+      return o;
+    }, f.x, f.y, faceTo(p.x - f.x, p.y - f.y), false, false);
+    if (!r.dummy) { pose(r, r.moved, t, false, !!f.hot); r.g.rotation.z = f.stagger > 0 ? 0.35 : 0; }
+    const flash = performance.now() - (f.hurt ?? 0) < 90;
+    r.g.traverse((m: any) => { if (m.material?.emissive && !m.material.transparent) m.material.emissive.setHex(flash ? 0xffffff : f.stagger > 0 ? 0x665500 : m.material.userData.base ?? 0); });
+  }
+  for (const [key, r] of S.rigs) if (!seen.has(key)) { scene.remove(r.g); S.rigs.delete(key); }
+  renderer.render(scene, camera);
+
+  // overlay: bars, telegraph rings, labels
+  g.clearRect(0, 0, w, h);
+  g.textAlign = 'center'; g.font = "12px 'Pixelify Sans', monospace";
+  const proj = (x: number, y: number, zz: number): [number, number, boolean] => { S.v.set(x, y, zz).project(camera); return [(S.v.x * 0.5 + 0.5) * w, (-S.v.y * 0.5 + 0.5) * h, S.v.z < 1]; };
+  const text = (sx: number, sy: number, str: string, color: string) => { g.fillStyle = OUT; g.fillText(str, sx + 1, sy + 1); g.fillStyle = color; g.fillText(str, sx, sy); };
+  const arc = (sx: number, sy: number, r: number, ratio: number, from: number, span: number) => {
+    g.lineCap = 'round'; g.lineWidth = 7; g.strokeStyle = OUT; g.beginPath(); g.arc(sx, sy, r, from, from + span); g.stroke();
+    g.lineWidth = 4; g.strokeStyle = '#22c55e'; g.beginPath(); g.arc(sx, sy, r, from, from + span * Math.max(0.001, ratio)); g.stroke();
   };
-  for (const t of game.props) {
-    const d = Math.hypot(t.x - p.x, t.y - p.y);
-    if (t.to) text(t.x, t.y, 24, ZONES[t.to].name, '#c9f4ff');
-    else if (d <= 48) text(t.x, t.y, t.kind === 'timber' ? 34 : 26, `${LABEL[t.kind]}${d <= 20 ? ' [E]' : ''}`, '#e2e8f0');
+  for (const f of game.foes) {
+    if (f.hp <= 0) continue;
+    const top = f.boss ? 48 : 30, [sx, sy, ok] = proj(f.x, top, f.y);
+    if (!ok) continue;
+    const name = f.kind === 'dummy' ? 'Training Dummy' : `${f.name ?? z.enemy} Lv. ${z.tier + 1}`;
+    text(sx, sy - 14, name, f.boss ? '#e8c547' : '#f87171');
+    arc(sx, sy + 14, 24, f.hp / (f.max || f.hp), Math.PI * 1.2, Math.PI * 0.6);
+    if (f.hot && f.windMax) { // concentric parry telegraph: red ring shrinks onto the white baseline
+      const [cx, cy] = proj(f.x, 12, f.y), prog = Math.min(1, 1 - f.wind / f.windMax);
+      g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 28, 0, 7); g.stroke();
+      g.strokeStyle = '#ef4444'; g.beginPath(); g.arc(cx, cy, 76 - 48 * prog, 0, 7); g.stroke();
+    }
   }
-  for (const f of alive) {
-    const near = Math.hypot(f.x - p.x, f.y - p.y) < 55;
-    const name = f.kind === 'dummy' ? 'Training Dummy' : `Lv.${z.tier + 1} ${f.name ?? z.enemy}`;
-    const [x, y] = text(f.x, f.y, f.boss ? 42 : 31, name, f.boss ? '#e8c547' : near && f.kind !== 'dummy' ? '#f87171' : '#e2e8f0');
-    bar(x, y + 4, f.hp / (f.max || f.hp), '#ef4444');
-    if (f.posture > 0 || f.stagger > 0) bar(x, y + 11, f.stagger > 0 ? 1 : f.posture / (f.boss ? 200 : 100), '#facc15', 2);
+  { const [sx, sy, ok] = proj(p.x + cam.fz * 8, 27, p.y - cam.fx * 8); // left shoulder: HP arc and diamond
+    if (ok) {
+      const ratio = Math.max(0, Math.min(1, s.currentHp / s.stats.health)), a = Math.PI * 1.1 + Math.PI * 0.8 * ratio;
+      arc(sx, sy, 22, ratio, Math.PI * 1.1, Math.PI * 0.8);
+      g.save(); g.translate(sx + 22 * Math.cos(a), sy + 22 * Math.sin(a)); g.rotate(Math.PI / 4); g.shadowColor = '#4ade80'; g.shadowBlur = 10; g.fillStyle = '#86efac'; g.fillRect(-4, -4, 8, 8); g.restore();
+    } }
+  for (const t2 of game.props) {
+    const d = Math.hypot(t2.x - p.x, t2.y - p.y), [sx, sy, ok] = proj(t2.x, t2.kind === 'timber' ? 50 : 26, t2.y);
+    if (!ok) continue;
+    if (t2.to) text(sx, sy, ZONES[t2.to].name, '#c9f4ff');
+    else if (d <= 48) text(sx, sy, `${LABEL[t2.kind] ?? ''}${d <= 20 ? ' [E]' : ''}`, '#e2e8f0');
   }
-  for (const o of game.peers) { const [x, y] = text(o.x, o.y, 31, `${o.name} Lv${o.level}`, '#a7f3d0'); bar(x, y + 4, o.hp / (o.maxHp || 1), '#5fd068'); }
+  for (const o of game.peers) { const [sx, sy, ok] = proj(o.x, 27, o.y); if (ok) { text(sx, sy - 10, `${o.name} Lv${o.level}`, '#a7f3d0'); arc(sx, sy + 8, 20, o.hp / (o.maxHp || 1), Math.PI * 1.2, Math.PI * 0.6); } }
+  const now = performance.now();
   game.fx = game.fx.filter((e) => now - e.at < 700);
-  for (const e of game.fx) text(e.x, e.y, 22 + (now - e.at) / 40, e.text, '#fde047');
+  for (const e of game.fx) { const [sx, sy, ok] = proj(e.x, 30 + (now - e.at) / 25, e.y); if (ok) text(sx, sy, e.text, '#fde047'); }
 }
 
 export function drawMinimap(game: Game, c: HTMLCanvasElement) {
