@@ -169,6 +169,7 @@ export class Game {
     return dmg;
   }
   private struck(f: Thing, cut = 0) {
+    this.combatT = 5;
     const s = this.s, c = s.companionState, tank = s.activeCompanionId === 'grissenda';
     if (Math.random() < (s.stats.agi * 0.4 + s.stats.lck * 0.2) / 100) return this.log('You slip aside');
     let dmg = 11 + this.zone.tier * 3 + (f.name ? 6 : 0);
@@ -204,7 +205,7 @@ export class Game {
     }
   }
   input = { x: 0, y: 0, attack: false };
-  dashCd = 0; guardAt = -99; clock = 0; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
+  dashCd = 0; guardAt = -99; clock = 0; combatT = 0; slashT = 0; slashMax = 0.32; z = 0; vz = 0; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
   private atk = 0; parryT = 0; private parryCd = 0; dodgeT = 0; face = { x: 1, y: 0 };
   constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); this.refreshAura(); }
   get zone() { return ZONES[this.s.currentZoneId] ?? ZONES.forest_road; }
@@ -327,7 +328,9 @@ export class Game {
       this.log(`Level ${s.level} reached`);
     }
   }
-  parry() { if (this.parryCd <= 0) { this.parryT = 0.25; this.parryCd = 0.45; this.guardAt = this.clock; } }
+  parry() { if (this.parryCd <= 0) { this.parryT = 0.25; this.parryCd = 0.45; this.guardAt = this.clock; this.combatT = 5; } }
+  get inCombat() { return this.combatT > 0; }
+  jump() { if (this.z <= 0) this.vz = 58; }
   private enemyStr(f: Thing) { const t = this.zone.tier; return f.boss || f.name ? 25 + t * 25 : 10 + t * 12; }
   dodge() {
     if (this.dodgeT > 0 || this.s.currentAura < 8) return;
@@ -357,7 +360,7 @@ export class Game {
     const targets = k.kind === 'area' ? this.foes.filter((f) => f.hp > 0 && this.dist(f) < 35) : [this.near(this.foes, 70)].filter(Boolean);
     if (k.kind !== 'heal' && k.kind !== 'ward' && !targets.length) return this.log('No target in range');
     s.currentMp -= k.mpCost; s.currentAura -= k.auraCost; k.remainingCooldownMs = k.cooldownMs;
-    this.practise(s.skillMastery, k.name, 10);
+    this.practise(s.skillMastery, k.name, 10); this.combatT = 5;
     this.log(`Used ${k.name}`);
     if (k.kind === 'ward') this.ward = 6;
     else if (k.kind === 'heal') s.currentHp = Math.min(s.stats.health, s.currentHp + 35 * this.healing());
@@ -420,6 +423,8 @@ export class Game {
   update(dt: number) {
     const s = this.s, p = s.position;
     this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt; this.clock += dt;
+    this.combatT = Math.max(0, this.combatT - dt); this.slashT = Math.max(0, this.slashT - dt);
+    if (this.z > 0 || this.vz > 0) { this.z += this.vz * dt; this.vz -= 155 * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; } }
     if (this.auraActive > 0) { this.auraActive -= dt; if (this.auraActive <= 0) { this.auraCd = 60; this.log('Your aura fades'); } } else this.auraCd -= dt; this.stealth -= dt;
     s.skillSlots.forEach((k) => { if (k) k.remainingCooldownMs = Math.max(0, k.remainingCooldownMs - dt * 1000); });
     // screen direction to isometric world: up = northwest
@@ -452,6 +457,7 @@ export class Game {
       const t = this.near(this.foes, spell || isBow(w) ? 60 : 18);
       if (t) {
         this.atk = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008);
+        this.slashT = this.slashMax = 0.32; this.combatT = 5;
         const d = disciplineOf(w), level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0;
         let dmg = (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * (level + strike)) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
         if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
@@ -469,6 +475,7 @@ export class Game {
       f.cd -= dt;
       if (f.stagger > 0) { f.stagger -= dt; f.wind = 0; f.hot = false; continue; }
       const d = this.dist(f);
+      if (d < 55) this.combatT = 5;
       if (f.hot) {
         f.wind -= dt;
         if (f.wind > -0.05 * f.windMax!) continue;

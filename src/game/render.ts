@@ -29,6 +29,7 @@ function makeRig(tunic: string | number, skin: string | number, hair: string | n
   r.head = cube(g, 4, 4, 4, skin, 0, 18, 0); cube(r.head, 4.4, 1.4, 4.4, hair, 0, 2, 0); cube(r.head, 0.7, 0.7, 0.3, 0x090a10, 1, 0.3, 2.1);
   const limb = (w: number, h: number, c: string | number, x: number, y: number) => { const pv = new THREE.Group(); pv.position.set(x, y, 0); g.add(pv); cube(pv, w, h, w, c, 0, -h / 2, 0); return pv; };
   r.la = limb(2.5, 8, skin, -5.3, 16); r.ra = limb(2.5, 8, skin, 5.3, 16); r.ll = limb(3.5, 8, 0x3a2a20, -2, 8); r.rl = limb(3.5, 8, 0x3a2a20, 2, 8);
+  g.scale.setScalar(0.58); // about 11.6 units tall, fits under a 14-unit doorway
   return r;
 }
 function makeBeast(c: string | number) {
@@ -38,23 +39,53 @@ function makeBeast(c: string | number) {
   for (const [x, z] of [[-2.5, 4.5], [2.5, 4.5], [-2.5, -4.5], [2.5, -4.5]]) { const pv = new THREE.Group(); pv.position.set(x, 5, z); g.add(pv); cube(pv, 2, 5, 2, c, 0, -2.5, 0); r.legs.push(pv); }
   return r;
 }
-function pose(r: any, moving: boolean, t: number, attack: boolean, raise = false) {
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+/** prog is the 0..1 progress of the current attack swing, or null when not swinging. */
+function pose(r: any, moving: boolean, t: number, prog: number | null, raise = false) {
   const sw = moving ? Math.sin(t * 10) * 0.9 : 0;
   if (r.legs) { r.legs.forEach((l: any, i: number) => { l.rotation.x = i % 2 ? -sw : sw; }); return; }
-  r.ll.rotation.x = sw; r.rl.rotation.x = -sw; r.la.rotation.x = -sw;
-  r.ra.rotation.x = attack ? -1.4 + Math.sin(t * 22) * 1.1 : raise ? -2.6 : sw;
+  r.ll.rotation.x = sw; r.rl.rotation.x = -sw; r.la.rotation.x = -sw; r.la.rotation.z = 0; r.ra.rotation.z = 0; r.torso.rotation.y = 0;
+  let ra = raise ? -2.6 : moving ? sw : r.drawn && r.kind !== 'bow' ? -0.55 : 0, crescent = 0;
+  if (prog !== null) {
+    if (r.kind === 'bow') { r.la.rotation.x = -1.55; ra = -1.35; }
+    else if (r.kind === 'staff') ra = -1.45 * Math.sin(Math.PI * prog);
+    else if (prog < 0.25) { ra = lerp(-0.55, -2.5, prog / 0.25); r.torso.rotation.y = 0.35 * (prog / 0.25); }
+    else if (prog < 0.65) { const k = (prog - 0.25) / 0.4; ra = lerp(-2.5, 0.65, k * k); r.torso.rotation.y = lerp(0.35, -0.45, k); crescent = 1 - k; }
+    else { const k = (prog - 0.65) / 0.35; ra = lerp(0.65, -0.55, k); r.torso.rotation.y = -0.45 * (1 - k); }
+  }
+  r.ra.rotation.x = ra;
+  if (r.gem) r.gem.material.emissive.setHex(prog !== null && prog > 0.2 && prog < 0.8 ? 0xaaf0ff : 0x2288aa);
+  if (crescent > 0 && !r.cres) {
+    r.cres = new THREE.Mesh(new THREE.TorusGeometry(12, 0.9, 4, 18, Math.PI * 0.8), new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, side: THREE.DoubleSide }));
+    r.cres.position.set(0, 10, 10); r.cres.rotation.set(0.2, 0, 0.7); r.g.add(r.cres);
+  }
+  if (r.cres) { r.cres.visible = crescent > 0; r.cres.material.opacity = 0.8 * crescent; }
   r.torso.scale.y = 1 + (moving ? 0 : Math.sin(t * 2) * 0.02);
 }
-function holds(r: any, w: string) {
-  if (r.weapon === w) return;
-  r.weapon = w;
-  if (r.wm) r.ra.remove(r.wm);
-  const d = disciplineOf(w), m = (r.wm = new THREE.Group());
-  r.ra.add(m); m.position.set(0, -8, 1.5);
-  if (!w) cube(m, 3, 3, 3, 0xddd6c8);
-  else if (d === 'Archery') { const bow = new THREE.Mesh(new THREE.TorusGeometry(6, 0.4, 4, 12, Math.PI), mat(0xa5703f)); bow.rotation.z = Math.PI / 2; m.add(bow); }
-  else if (d === 'Spellcraft' || /Staff/.test(w)) { cube(m, 0.8, 18, 0.8, 0x8a5e38, 0, 4, 0); cube(m, 2.2, 2.2, 2.2, 0x7fe0ff, 0, 13.5, 0, { emissive: 0x2288aa }); }
-  else { const len = d === 'Daggers' ? 6 : 12; cube(m, 0.9, len, 1.6, 0xd7dde8, 0, len / 2 + 1, 0); cube(m, 4, 0.8, 1, 0x8a5e38, 0, 1, 0); if (d === 'Heavy Arms') cube(m, 6, 4, 1.4, 0xaab2c0, 0, len, 0); }
+/** Weapon in hand while in combat, sheathed across the back otherwise. */
+function holds(r: any, w: string, drawn: boolean) {
+  if (!r.wm || r.weapon !== w) {
+    r.weapon = w; r.drawn = undefined; r.gem = null;
+    if (r.wm) r.wm.parent?.remove(r.wm);
+    const d = disciplineOf(w), m = (r.wm = new THREE.Group());
+    r.kind = !w ? 'fist' : d === 'Archery' ? 'bow' : d === 'Spellcraft' || /Staff/.test(w) ? 'staff' : 'melee';
+    if (r.kind === 'fist') cube(m, 3, 3, 3, 0xddd6c8);
+    else if (r.kind === 'bow') {
+      const geo = new THREE.TorusGeometry(6, 0.4, 4, 12, Math.PI); geo.rotateZ(Math.PI / 2);
+      const bow = new THREE.Mesh(geo, mat(0xa5703f)); bow.rotation.y = Math.PI / 2; bow.castShadow = true; m.add(bow); cube(m, 0.15, 12, 0.15, 0xeeeeee);
+    } else if (r.kind === 'staff') { cube(m, 0.8, 18, 0.8, 0x8a5e38, 0, 4, 0); r.gem = cube(m, 2.2, 2.2, 2.2, 0x7fe0ff, 0, 13.5, 0, { emissive: 0x2288aa }); }
+    else {
+      const len = d === 'Daggers' ? 6 : 12;
+      cube(m, 0.9, len, 1.6, 0xd7dde8, 0, len / 2 + 1, 0); cube(m, 4, 0.8, 1, 0x8a5e38, 0, 1, 0);
+      if (d === 'Heavy Arms') cube(m, 6, 4, 1.4, 0xaab2c0, 0, len, 0);
+    }
+  }
+  if (r.drawn === drawn) return;
+  r.drawn = drawn;
+  const m = r.wm; m.parent?.remove(m);
+  if (r.kind === 'fist') { r.ra.add(m); m.position.set(0, -8, 0); m.rotation.set(0, 0, 0); }
+  else if (drawn) { (r.kind === 'bow' ? r.la : r.ra).add(m); m.position.set(0, -7.5, 0.5); m.rotation.set(r.kind === 'bow' ? 0 : r.kind === 'staff' ? Math.PI / 2.4 : Math.PI / 2, 0, 0); }
+  else { r.g.add(m); m.position.set(0, 12, -2.4); m.rotation.set(0, 0, 0.65); }
 }
 const tree = (parent: any, x: number, z: number, s = 1) => {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); parent.add(g);
@@ -166,10 +197,11 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   if (S.w !== w || S.h !== h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); S.w = w; S.h = h; }
 
   // over-the-shoulder camera
-  const ox = (11 * Math.cos(cam.yaw) + 37.5 * Math.sin(cam.yaw)) * cam.zoom, oz = (-11 * Math.sin(cam.yaw) + 37.5 * Math.cos(cam.yaw)) * cam.zoom, len = Math.hypot(ox, oz);
+  const ox = (6.8 * Math.cos(cam.yaw) + 23 * Math.sin(cam.yaw)) * cam.zoom, oz = (-6.8 * Math.sin(cam.yaw) + 23 * Math.cos(cam.yaw)) * cam.zoom, len = Math.hypot(ox, oz);
   cam.fx = -ox / len; cam.fz = -oz / len;
-  camera.position.set(p.x + ox, 21 * cam.zoom, p.y + oz);
-  camera.lookAt(p.x - cam.fz * 6, 11, p.y + cam.fx * 6);
+  S.ty = (S.ty ?? 7.2) + (7.2 + game.z * 0.5 - (S.ty ?? 7.2)) * 0.2; // follows the jump smoothly
+  camera.position.set(p.x + ox, 13.5 * cam.zoom, p.y + oz);
+  camera.lookAt(p.x - cam.fz * 3.6, S.ty, p.y + cam.fx * 3.6);
   S.sun.position.set(p.x + 90, 150, p.y + 60); S.sun.target.position.set(p.x, 0, p.y);
 
   // grass blades wrap around the player
@@ -183,30 +215,37 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   S.grass.instanceMatrix.needsUpdate = true;
   S.flames.forEach((f: any, i: number) => { f.light.intensity = 2.2 + Math.sin(t * 12 + i) * 0.6 + Math.random() * 0.3; f.flame.scale.y = 1 + Math.sin(t * 14 + i) * 0.2; });
   if (S.water) S.water.material.color.setHSL(0.55, 0.5, 0.36 + 0.05 * Math.sin(t * 2));
-  S.npcs.forEach((r: any) => pose(r, false, t, false));
+  S.npcs.forEach((r: any) => pose(r, false, t, null));
 
   // characters
   const seen = new Set<any>();
-  const place = (key: any, make: () => any, x: number, y: number, face: number, moving: boolean, attack: boolean) => {
+  const place = (key: any, make: () => any, x: number, y: number, face: number, moving: boolean, prog: number | null, lift = 0) => {
     let r = S.rigs.get(key);
     if (!r) { r = make(); S.rigs.set(key, r); scene.add(r.g); }
     seen.add(key);
     const moved = Math.hypot((r.lx ?? x) - x, (r.ly ?? y) - y) > 0.05; r.lx = x; r.ly = y;
-    r.g.position.set(x, 0, y); r.g.rotation.y = face;
+    r.g.position.set(x, lift, y); r.g.rotation.y = face;
     r.moved = moving || moved;
-    if (!r.dummy) pose(r, r.moved, t, attack);
+    if (!r.dummy) pose(r, r.moved, t, prog);
     return r;
   };
   const faceTo = (x: number, y: number) => Math.atan2(x, y);
-  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.input.attack);
-  holds(me, s.weapon ?? '');
+  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.slashT > 0 ? 1 - game.slashT / game.slashMax : null, game.z);
+  holds(me, s.weapon ?? '', game.inCombat);
+  if (game.z > 0.2 && game.slashT <= 0) { // airborne pose
+    me.la.rotation.set(-0.6, 0, -0.8); me.ra.rotation.set(-0.6, 0, 0.8); me.ll.rotation.x = -0.5; me.rl.rotation.x = 0.4;
+  }
   me.torso.material.color.set(s.equippedGear.chest ? hashColor(s.equippedGear.chest) : TUNIC[s.mainClass]);
   if (me.helm !== (s.equippedGear.head ?? '')) { if (me.helmMesh) me.head.remove(me.helmMesh); me.helm = s.equippedGear.head ?? ''; me.helmMesh = me.helm ? cube(me.head, 4.8, 2.2, 4.8, hashColor(me.helm).getHex(), 0, 2.3, 0) : null; }
   if (!me.aura) { me.aura = new THREE.Mesh(new THREE.SphereGeometry(13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.22 })); me.aura.position.y = 11; me.g.add(me.aura); }
   me.aura.visible = game.auraActive > 0;
   if (game.parryT > 0) { if (!me.shield) { me.shield = cube(me.g, 12, 14, 0.8, 0x9fe8ff, 0, 12, 6, { transparent: true, opacity: 0.5, emissive: 0x66ccee }); } me.shield.visible = true; } else if (me.shield) me.shield.visible = false;
-  for (const o of game.peers) { const c = classOf(o.race); const r = place(o.id, () => makeRig(TUNIC[c], 0xe4c4a8, TUNIC[c]), o.x, o.y, 0, false, o.attacking); holds(r, o.weapon === 'Unarmed' ? '' : o.weapon); }
-  if (s.companionState?.hp) place('pal', () => makeRig(0xc0628a, 0xe4c4a8, 0x4a3a2a), game.pal.x, game.pal.y, faceTo(game.pal.x - p.x, game.pal.y - p.y) + Math.PI, false, false);
+  for (const o of game.peers) {
+    const c = classOf(o.race), r = place(o.id, () => makeRig(TUNIC[c], 0xe4c4a8, TUNIC[c]), o.x, o.y, 0, false, o.attacking ? (t * 3.5) % 1 : null);
+    if (o.attacking) r.until = t + 4;
+    holds(r, o.weapon === 'Unarmed' ? '' : o.weapon, t < (r.until ?? 0));
+  }
+  if (s.companionState?.hp) place('pal', () => makeRig(0xc0628a, 0xe4c4a8, 0x4a3a2a), game.pal.x, game.pal.y, faceTo(game.pal.x - p.x, game.pal.y - p.y) + Math.PI, false, null);
   for (const f of game.foes) {
     if (f.hp <= 0) continue;
     const beast = BESTIARY[f.boss ?? f.name ?? z.enemy]?.category === 'Beasts & Monsters';
@@ -214,10 +253,10 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
       if (f.kind === 'dummy') { const o = { g: new THREE.Group(), ra: null, torso: null } as any; cube(o.g, 2, 16, 2, 0x6b4a2e, 0, 8, 0); cube(o.g, 14, 2, 2, 0x6b4a2e, 0, 14, 0); cube(o.g, 7, 8, 7, 0xc9a45c, 0, 12, 0); o.dummy = true; return o; }
       const o = beast ? makeBeast(f.boss ? 0x5a1a2a : 0x7a5a3a) : makeRig(f.boss ? 0x8a1f3a : 0x5a4030, z.enemy === 'Goblin' && !f.boss ? 0x6fa04a : 0x9a7a62, 0x222222);
       if (!beast) { cube(o.head, 0.9, 2.4, 0.9, 0xddd6c8, -2.2, 2.6, 0); cube(o.head, 0.9, 2.4, 0.9, 0xddd6c8, 2.2, 2.6, 0); }
-      if (f.boss) { o.g.scale.setScalar(1.9); cube(o.head ?? o.g, 4.6, 1.2, 4.6, 0xe8c547, 0, 3.4, 0, { emissive: 0x806000 }); }
+      if (f.boss) { o.g.scale.setScalar(beast ? 1.9 : 1.15); cube(o.head ?? o.g, 4.6, 1.2, 4.6, 0xe8c547, 0, 3.4, 0, { emissive: 0x806000 }); }
       return o;
-    }, f.x, f.y, faceTo(p.x - f.x, p.y - f.y), false, false);
-    if (!r.dummy) { pose(r, r.moved, t, false, !!f.hot); r.g.rotation.z = f.stagger > 0 ? 0.35 : 0; }
+    }, f.x, f.y, faceTo(p.x - f.x, p.y - f.y), false, null);
+    if (!r.dummy) { pose(r, r.moved, t, null, !!f.hot); r.g.rotation.z = f.stagger > 0 ? 0.35 : 0; }
     const flash = performance.now() - (f.hurt ?? 0) < 90;
     r.g.traverse((m: any) => { if (m.material?.emissive && !m.material.transparent) m.material.emissive.setHex(flash ? 0xffffff : f.stagger > 0 ? 0x665500 : m.material.userData.base ?? 0); });
   }
@@ -235,18 +274,18 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   };
   for (const f of game.foes) {
     if (f.hp <= 0) continue;
-    const top = f.boss ? 48 : 30, [sx, sy, ok] = proj(f.x, top, f.y);
+    const top = f.boss ? 28 : 18, [sx, sy, ok] = proj(f.x, top, f.y);
     if (!ok) continue;
     const name = f.kind === 'dummy' ? 'Training Dummy' : `${f.name ?? z.enemy} Lv. ${z.tier + 1}`;
     text(sx, sy - 14, name, f.boss ? '#e8c547' : '#f87171');
     arc(sx, sy + 14, 24, f.hp / (f.max || f.hp), Math.PI * 1.2, Math.PI * 0.6);
     if (f.hot && f.windMax) { // concentric parry telegraph: red ring shrinks onto the white baseline
-      const [cx, cy] = proj(f.x, 12, f.y), prog = Math.min(1, 1 - f.wind / f.windMax);
+      const [cx, cy] = proj(f.x, 6, f.y), prog = Math.min(1, 1 - f.wind / f.windMax);
       g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 28, 0, 7); g.stroke();
       g.strokeStyle = '#ef4444'; g.beginPath(); g.arc(cx, cy, 76 - 48 * prog, 0, 7); g.stroke();
     }
   }
-  { const [sx, sy, ok] = proj(p.x + cam.fz * 8, 27, p.y - cam.fx * 8); // left shoulder: HP arc and diamond
+  { const [sx, sy, ok] = proj(p.x + cam.fz * 5, 16, p.y - cam.fx * 5); // left shoulder: HP arc and diamond
     if (ok) {
       const ratio = Math.max(0, Math.min(1, s.currentHp / s.stats.health)), a = Math.PI * 1.1 + Math.PI * 0.8 * ratio;
       arc(sx, sy, 22, ratio, Math.PI * 1.1, Math.PI * 0.8);
@@ -258,10 +297,10 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
     if (t2.to) text(sx, sy, ZONES[t2.to].name, '#c9f4ff');
     else if (d <= 48) text(sx, sy, `${LABEL[t2.kind] ?? ''}${d <= 20 ? ' [E]' : ''}`, '#e2e8f0');
   }
-  for (const o of game.peers) { const [sx, sy, ok] = proj(o.x, 27, o.y); if (ok) { text(sx, sy - 10, `${o.name} Lv${o.level}`, '#a7f3d0'); arc(sx, sy + 8, 20, o.hp / (o.maxHp || 1), Math.PI * 1.2, Math.PI * 0.6); } }
+  for (const o of game.peers) { const [sx, sy, ok] = proj(o.x, 16, o.y); if (ok) { text(sx, sy - 10, `${o.name} Lv${o.level}`, '#a7f3d0'); arc(sx, sy + 8, 20, o.hp / (o.maxHp || 1), Math.PI * 1.2, Math.PI * 0.6); } }
   const now = performance.now();
   game.fx = game.fx.filter((e) => now - e.at < 700);
-  for (const e of game.fx) { const [sx, sy, ok] = proj(e.x, 30 + (now - e.at) / 25, e.y); if (ok) text(sx, sy, e.text, '#fde047'); }
+  for (const e of game.fx) { const [sx, sy, ok] = proj(e.x, 18 + (now - e.at) / 25, e.y); if (ok) text(sx, sy, e.text, '#fde047'); }
 }
 
 export function drawMinimap(game: Game, c: HTMLCanvasElement) {
