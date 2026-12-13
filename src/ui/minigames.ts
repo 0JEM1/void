@@ -1,5 +1,6 @@
 import { CRAFTS, type Craft } from '../systems/masterySystem';
 import type { Game, Thing } from '../game/engine';
+import { gearDef } from '../data/creationData';
 import { modal } from './dom';
 
 const frame = (dialog: HTMLDialogElement, step: (dt: number) => void) => {
@@ -154,6 +155,7 @@ export function forge(game: Game) {
   const s = game.s, recipes = CRAFTS.Blacksmith ?? [];
   let pick = -1, step: 1 | 2 | 3 = 1, hits = 0, ang = 0, speed = 200, arc = Math.random() * 360, flash = 0, msg = '';
   const ok = (r: Craft) => Object.entries(r.needs).every(([m, n]) => (s.materials[m] ?? 0) >= n)
+    && (r.name === 'Reinforce +1' || !s.inventory.includes(r.name) || ['wrist', 'finger'].includes(gearDef(r.name)?.kind ?? ''))
     && (r.name !== 'Reinforce +1' || (!!s.weapon && (s.weaponUpgrades[s.weapon] ?? 0) < 5));
   const draw = () => {
     body.innerHTML = step === 1

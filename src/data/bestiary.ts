@@ -62,6 +62,48 @@ export const RECIPES: Recipe[] = [
   { name: 'Qi Stone', forge: false, gold: 5, needs: { 'Iron Scrap': 2 } },
   { name: 'Drana Stabilizer', forge: false, gold: 30, needs: { 'Spirit Ash': 2, 'Rune Fragment': 1 } },
   { name: 'Dragonscale Aegis', forge: true, gold: 200, needs: { 'Dragon Scale': 2 }, bonus: ['health', 40] },
-  { name: 'Voidsteel Blade', forge: true, gold: 250, needs: { 'Void Core': 1, 'Iron Scrap': 5 }, bonus: ['str', 6] },
 ];
 export const upgradeRecipe = (next: number): Recipe => ({ name: `Weapon +${next}`, forge: true, gold: 50 * next, needs: { 'Iron Scrap': 2 * next, ...(next >= 4 ? { 'Dragon Scale': 1 } : {}) } });
+
+export const MOB_SKILL_POOLS: Record<string, string[]> = {
+  goblin: ['Ambush Leap', 'Pocket Sand', 'Frenzy Flurry', 'Poison Shank', "Coward's Feint"],
+  blade: ['Iaido Draw', 'Shield Bash', 'Sweeping Low', 'Pommel Counter', 'Lightning Blade'],
+  beast: ['Pounce Bite', 'Howl Buff', 'Tail Whip', 'Bleed Lunge', 'Thrash'],
+  caster: ['Fireball', 'Flame Pillar', 'Blink Step', 'Arcane Bolt', 'Flame Ward'],
+  generic: ['Heavy Swing', 'Lunge', 'Sweep', 'Shove', 'Taunt'],
+};
+export type MobSkillType = 'strike' | 'leap' | 'multi' | 'aoe' | 'grab' | 'ranged' | 'buff' | 'feint' | 'blink';
+/** aoe and grab are amber (dodge only). Everything else can be parried. */
+export const MOB_SKILLS: Record<string, { type: MobSkillType; mult: number; wind: number }> = {};
+`Ambush Leap|leap|1.2|1
+Pocket Sand|aoe|0.5|0.7
+Frenzy Flurry|multi|1.5|0.9
+Poison Shank|strike|1|0.8
+Coward's Feint|feint|1|1
+Iaido Draw|strike|1.8|1.2
+Shield Bash|strike|1.1|0.8
+Sweeping Low|aoe|1.3|1.1
+Pommel Counter|strike|1|0.6
+Lightning Blade|multi|1.8|1
+Pounce Bite|leap|1.4|1
+Howl Buff|buff|1|1.2
+Tail Whip|aoe|1|0.9
+Bleed Lunge|strike|1.2|0.9
+Thrash|multi|1.6|0.9
+Fireball|ranged|1.4|1.2
+Flame Pillar|aoe|1.8|1.4
+Blink Step|blink|1|0.7
+Arcane Bolt|ranged|1|0.8
+Flame Ward|buff|1|1.2
+Heavy Swing|strike|1.5|1.2
+Lunge|leap|1.2|1
+Sweep|aoe|1|1.1
+Shove|grab|1|0.9
+Taunt|feint|1|1`.split('\n').forEach((row) => { const [n, type, mult, wind] = row.split('|'); MOB_SKILLS[n] = { type: type as MobSkillType, mult: +mult, wind: +wind }; });
+export function rollSkill(key: string) {
+  const e = BESTIARY[key];
+  const pool = /Goblin/.test(key) ? 'goblin' : e?.isBoss || /Knight|Samurai|Soldier|Hunter|Guard|Armour|Gunner|Bandit|Raider|Poacher|Monk$/.test(key) && !/Fire Monk|Flame/.test(key) ? 'blade'
+    : e?.category === 'Beasts & Monsters' ? 'beast' : /Sorcerer|Fire Monk|Flame|Sprite|Noble|Wind Scout/.test(key) ? 'caster' : 'generic';
+  const list = MOB_SKILL_POOLS[pool];
+  return list[Math.floor(Math.random() * list.length)];
+}

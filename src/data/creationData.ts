@@ -30,7 +30,7 @@ export const SHOP: Record<string, [string, number, number]> = {
 export const FOUND = Object.keys(SHOP).slice(0, 6);
 const base = (w: string | null) => SHOP[w ?? '']?.[0] ?? w ?? '';
 export const isWeapon = (w: string) => base(w) in WEAPONS;
-export const weaponPower = (w: string) => SHOP[w]?.[1] ?? 1.8;
+export const weaponPower = (w: string) => SHOP[w]?.[1] ?? (META[w] ? RANK_POWER[META[w].rank] : 1.8);
 export const weaponStat = (w: string | null): WStat => WEAPONS[base(w)]?.[0] ?? 'str';
 export const disciplineOf = (w: string) => (w ? WEAPONS[base(w)]?.[1] ?? 'Heavy Arms' : 'Unarmed');
 export const isBow = (w: string) => disciplineOf(w) === 'Archery';
@@ -79,3 +79,50 @@ export const GEAR_DEFS: Record<string, GearDef> = {
 /** Also matches faction-prefixed names such as "Varsilia Guard Cloak". */
 export const gearDef = (name: string): GearDef | undefined => GEAR_DEFS[name] ?? GEAR_DEFS[Object.keys(GEAR_DEFS).find((k) => name.endsWith(k)) ?? ''];
 export const gearLines = (d: GearDef) => [...PRIMARY.filter((k) => d.bonus[k]).map((k) => `+${d.bonus[k]} ${k.toUpperCase()}`), ...(d.hp ? [`+${d.hp} Max HP`] : []), ...(d.mp ? [`+${d.mp} Max MP`] : []), ...(d.sta ? [`+${d.sta} Max Stamina`] : [])];
+
+// ---- weapon ranks, stances, crits and weapon arts
+export type Rank = 'F' | 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
+export type Stance = 'duelist' | 'heavy_shoulder' | 'spear_guard' | 'reverse_grip' | 'archer_draw' | 'arcane_float' | 'martial_boxer';
+export const RANK_POWER: Record<Rank, number> = { F: 1.4, D: 1.6, C: 2.1, B: 2.8, A: 3.6, S: 4.6, SS: 6.2 };
+const LEGACY_RANK: Record<string, Rank> = { 'Rusty Longsword': 'F', Quarterstaff: 'F', 'Hunting Dagger': 'D', Shortbow: 'D', 'Apprentice Wand': 'D', 'Iron Longsword': 'C', 'Iron Dagger': 'C', 'Iron Battle Axe': 'C' };
+export const META: Record<string, { rank: Rank; art?: [string, string, number] }> = {};
+export const RELICS: [string, number][] = []; // [weapon, drop chance] for rare boss and elite drops
+export const A_DROPS = ['Whispering Kris', 'Astral Conduit', 'Stormstring Longbow'];
+const DISC_CLASS: Record<string, MainClass> = { Swordsmanship: 'Warrior', 'Heavy Arms': 'Warrior', Polearms: 'Warrior', Daggers: 'Rogue', Archery: 'Rogue', Unarmed: 'Rogue', Spellcraft: 'Mage' };
+// name|rank|discipline|stat|art (Name:kind:multiplier)
+(`Pike Spear|C|Polearms|str|
+Oak Recurve Bow|C|Archery|agi|
+Steel Claymore|B|Swordsmanship|str|
+Twin Fang Stilettos|B|Daggers|agi|
+Halberd of the Watch|B|Polearms|str|
+Runed Aether Staff|B|Spellcraft|int|
+Composite Warbow|B|Archery|agi|
+Shattered Oathblade|A|Swordsmanship|str|Judgment Cut:line:3
+Crimson Nodachi|A|Swordsmanship|agi|Crimson Arc:area:2.6
+Dragonbone Maul|A|Heavy Arms|str|Meteor Cleave:area:3
+Tempest Glaive|A|Polearms|str|Dragon Piercer:line:3.4
+Whispering Kris|A|Daggers|agi|Shadow Flurry:line:2.8
+Astral Conduit|A|Spellcraft|int|Star Fall:area:3
+Stormstring Longbow|A|Archery|agi|Thunder Volley:line:3.2
+Voidsteel Blade|S|Swordsmanship|str|Void Rift:area:4
+Ashen Executioner|S|Heavy Arms|str|Executioner's Drop:line:4.2
+Seraphic Spear|S|Polearms|str|Solar Flare:area:3.8
+Nightveil Twinblades|S|Daggers|agi|Night Dance:area:3.6
+Eclipse Grimoire|S|Spellcraft|int|Eclipse:area:4.4
+First Flame Greatsword|SS|Heavy Arms|str|First Flame:area:5.5
+Soulrender Katana|SS|Swordsmanship|agi|Soul Render:line:5.5
+Aegis of the Unbroken|SS|Unarmed|str|Unbroken Wall:area:5`).split('\n').forEach((row) => {
+  const [name, rank, disc, stat, art] = row.split('|');
+  WEAPONS[name] = [stat as WStat, disc, DISC_CLASS[disc]];
+  CLASSES[DISC_CLASS[disc]].weapons.push(name);
+  const [an, kind, mult] = art ? art.split(':') : [];
+  META[name] = { rank: rank as Rank, art: art ? [an, kind, +mult] : undefined };
+  if (rank === 'S') RELICS.push([name, 0.02]);
+  if (rank === 'SS') RELICS.push([name, 0.005]);
+});
+export const rankOf = (w: string): Rank => META[w]?.rank ?? LEGACY_RANK[w] ?? 'C';
+export const artOf = (w: string) => META[w]?.art;
+export const STANCE: Record<string, Stance> = { Swordsmanship: 'duelist', 'Heavy Arms': 'heavy_shoulder', Polearms: 'spear_guard', Daggers: 'reverse_grip', Archery: 'archer_draw', Spellcraft: 'arcane_float', Unarmed: 'martial_boxer' };
+export const CRIT: Record<string, string> = { Swordsmanship: 'Pommel Bash', 'Heavy Arms': 'Whirlwind Cleave', Polearms: 'Impaling Lunge', Daggers: 'Backstab Blink', Archery: 'Volley Shot', Spellcraft: 'Arcane Nova', Unarmed: 'Uppercut Palm' };
+export const SWING: Record<string, number> = { Daggers: 0.8, Swordsmanship: 1, Archery: 1.15, Spellcraft: 1.1, Polearms: 1.05, 'Heavy Arms': 1.4, Unarmed: 0.75 };
+export const POSTURE: Record<string, number> = { 'Heavy Arms': 18, Polearms: 12, Swordsmanship: 10, Unarmed: 8, Daggers: 6, Spellcraft: 6, Archery: 5 };

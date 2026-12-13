@@ -23,6 +23,7 @@ export type GuildId = 'warriors' | 'wizards' | 'clerics' | 'seventh_house';
 export type CompanionId = 'grissenda' | 'hirge' | 'adaon';
 export type GearSlot = 'head' | 'neck' | 'chest' | 'left_wrist' | 'right_wrist' | 'left_middle_finger' | 'left_ring_finger' | 'right_middle_finger' | 'right_ring_finger' | 'belt' | 'legs' | 'feet';
 export interface LiveState {
+  soulbound: string[]; worldRelicClaims: Record<string, number>;
   equippedGear: Partial<Record<GearSlot, string>>; gearPools: { health: number; mana: number; aura: number };
   weaponUpgrades: Record<string, number>;
   unlockedAura: 'none' | 'basic' | 'proper';

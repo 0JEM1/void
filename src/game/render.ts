@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BESTIARY } from '../data/bestiary';
-import { disciplineOf } from '../data/creationData';
+import { STANCE, disciplineOf } from '../data/creationData';
 import { HUBS } from '../data/quests';
 import { BIOMES, PORTS, ZONES } from '../data/worldMap';
 import type { Game, Thing } from './engine';
@@ -29,7 +29,7 @@ function makeRig(tunic: string | number, skin: string | number, hair: string | n
   r.head = cube(g, 4, 4, 4, skin, 0, 18, 0); cube(r.head, 4.4, 1.4, 4.4, hair, 0, 2, 0); cube(r.head, 0.7, 0.7, 0.3, 0x090a10, 1, 0.3, 2.1);
   const limb = (w: number, h: number, c: string | number, x: number, y: number) => { const pv = new THREE.Group(); pv.position.set(x, y, 0); g.add(pv); cube(pv, w, h, w, c, 0, -h / 2, 0); return pv; };
   r.la = limb(2.5, 8, skin, -5.3, 16); r.ra = limb(2.5, 8, skin, 5.3, 16); r.ll = limb(3.5, 8, 0x3a2a20, -2, 8); r.rl = limb(3.5, 8, 0x3a2a20, 2, 8);
-  g.scale.setScalar(0.58); // about 11.6 units tall, fits under a 14-unit doorway
+  g.rotation.order = 'YXZ'; g.scale.setScalar(0.58); // about 11.6 units tall, fits under a 14-unit doorway
   return r;
 }
 function makeBeast(c: string | number) {
@@ -40,18 +40,37 @@ function makeBeast(c: string | number) {
   return r;
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-/** prog is the 0..1 progress of the current attack swing, or null when not swinging. */
+const STEPS = [
+  { a0: -2.5, a1: 0.65, tw: 1, col: 0xfff2b0, rz: 0.7 }, // horizontal slash
+  { a0: 0.5, a1: -2.2, tw: -1, col: 0x9fe8ff, rz: -0.7 }, // upward diagonal
+  { a0: -1.6, a1: -1.6, tw: 0, col: 0xff8a8a, rz: 0 }, // spinning finisher
+];
+/** prog is the 0..1 progress of the current swing, or null when not swinging. */
 function pose(r: any, moving: boolean, t: number, prog: number | null, raise = false) {
-  const sw = moving ? Math.sin(t * 10) * 0.9 : 0;
+  const fast = r.sprint ? 1 : 0, sw = moving ? Math.sin(t * (fast ? 15 : 10)) * (fast ? 1.1 : 0.9) : 0;
   if (r.legs) { r.legs.forEach((l: any, i: number) => { l.rotation.x = i % 2 ? -sw : sw; }); return; }
-  r.ll.rotation.x = sw; r.rl.rotation.x = -sw; r.la.rotation.x = -sw; r.la.rotation.z = 0; r.ra.rotation.z = 0; r.torso.rotation.y = 0;
-  let ra = raise ? -2.6 : moving ? sw : r.drawn && r.kind !== 'bow' ? -0.55 : 0, crescent = 0;
+  r.ll.rotation.x = sw; r.rl.rotation.x = -sw; r.la.rotation.x = -sw; r.la.rotation.z = 0; r.ra.rotation.z = 0;
+  r.torso.rotation.y = 0; r.torso.rotation.x = fast ? 0.35 : 0; r.g.rotation.x = r.slide ? -1.1 : 0;
+  let ra = raise ? -2.6 : moving ? sw : 0, crescent = 0;
+  if (r.drawn && prog === null && !moving && !raise) {
+    switch (r.stance) { // battle stance, one per weapon discipline
+      case 'duelist': ra = -0.55; r.torso.rotation.y = 0.3; break;
+      case 'heavy_shoulder': ra = -2.3; r.torso.rotation.y = 0.15; break;
+      case 'spear_guard': ra = -1.1; r.la.rotation.x = -0.9; break;
+      case 'reverse_grip': ra = -0.7; r.torso.rotation.y = -0.3; break;
+      case 'archer_draw': r.la.rotation.x = -1.55; ra = -1.35; break;
+      case 'arcane_float': ra = -0.9; r.g.position.y += 0.6 + Math.sin(t * 2) * 0.4; break;
+      case 'martial_boxer': ra = -1.2; r.la.rotation.x = -1.2; r.torso.rotation.y = Math.sin(t * 6) * 0.1; break;
+    }
+  }
+  const st = STEPS[r.step ?? 0];
   if (prog !== null) {
     if (r.kind === 'bow') { r.la.rotation.x = -1.55; ra = -1.35; }
     else if (r.kind === 'staff') ra = -1.45 * Math.sin(Math.PI * prog);
-    else if (prog < 0.25) { ra = lerp(-0.55, -2.5, prog / 0.25); r.torso.rotation.y = 0.35 * (prog / 0.25); }
-    else if (prog < 0.65) { const k = (prog - 0.25) / 0.4; ra = lerp(-2.5, 0.65, k * k); r.torso.rotation.y = lerp(0.35, -0.45, k); crescent = 1 - k; }
-    else { const k = (prog - 0.65) / 0.35; ra = lerp(0.65, -0.55, k); r.torso.rotation.y = -0.45 * (1 - k); }
+    else if (prog < 0.25) { const k = prog / 0.25; ra = lerp(-0.55, st.a0, k); r.torso.rotation.y = 0.35 * st.tw * k; }
+    else if (prog < 0.65) { const k = (prog - 0.25) / 0.4; ra = lerp(st.a0, st.a1, k * k); r.torso.rotation.y = lerp(0.35, -0.45, k) * st.tw; crescent = 1 - k; }
+    else { const k = (prog - 0.65) / 0.35; ra = lerp(st.a1, -0.55, k); r.torso.rotation.y = -0.45 * st.tw * (1 - k); }
+    if (r.step === 2 && r.kind !== 'bow' && r.kind !== 'staff') r.g.rotation.y += prog * Math.PI * 2;
   }
   r.ra.rotation.x = ra;
   if (r.gem) r.gem.material.emissive.setHex(prog !== null && prog > 0.2 && prog < 0.8 ? 0xaaf0ff : 0x2288aa);
@@ -59,9 +78,10 @@ function pose(r: any, moving: boolean, t: number, prog: number | null, raise = f
     r.cres = new THREE.Mesh(new THREE.TorusGeometry(12, 0.9, 4, 18, Math.PI * 0.8), new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, side: THREE.DoubleSide }));
     r.cres.position.set(0, 10, 10); r.cres.rotation.set(0.2, 0, 0.7); r.g.add(r.cres);
   }
-  if (r.cres) { r.cres.visible = crescent > 0; r.cres.material.opacity = 0.8 * crescent; }
+  if (r.cres) { r.cres.visible = crescent > 0; r.cres.material.opacity = 0.8 * crescent; r.cres.material.color.setHex(st.col); r.cres.rotation.z = st.rz; }
   r.torso.scale.y = 1 + (moving ? 0 : Math.sin(t * 2) * 0.02);
 }
+
 /** Weapon in hand while in combat, sheathed across the back otherwise. */
 function holds(r: any, w: string, drawn: boolean) {
   if (!r.wm || r.weapon !== w) {
@@ -69,6 +89,7 @@ function holds(r: any, w: string, drawn: boolean) {
     if (r.wm) r.wm.parent?.remove(r.wm);
     const d = disciplineOf(w), m = (r.wm = new THREE.Group());
     r.kind = !w ? 'fist' : d === 'Archery' ? 'bow' : d === 'Spellcraft' || /Staff/.test(w) ? 'staff' : 'melee';
+    r.stance = STANCE[d] ?? 'martial_boxer';
     if (r.kind === 'fist') cube(m, 3, 3, 3, 0xddd6c8);
     else if (r.kind === 'bow') {
       const geo = new THREE.TorusGeometry(6, 0.4, 4, 12, Math.PI); geo.rotateZ(Math.PI / 2);
@@ -185,7 +206,7 @@ function init(overlay: HTMLCanvasElement) {
     if (!document.body.classList.contains('game') || document.querySelector('dialog')) return;
     if (e.key === '[') cam.yaw -= 0.15; if (e.key === ']') cam.yaw += 0.15;
   });
-  S = { renderer, scene, camera, sun, grass, seeds, rigs: new Map(), foes: new Map(), v: new THREE.Vector3(), dummy: new THREE.Object3D(), zoneKey: '' };
+  S = { renderer, scene, camera, sun, grass, seeds, rigs: new Map(), foes: new Map(), v: new THREE.Vector3(), dummy: new THREE.Object3D(), zoneKey: '', ghosts: [] };
 }
 const classOf = (race: string) => /Mage|Rogue/.exec(race)?.[0] ?? 'Warrior';
 
@@ -219,19 +240,19 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
 
   // characters
   const seen = new Set<any>();
-  const place = (key: any, make: () => any, x: number, y: number, face: number, moving: boolean, prog: number | null, lift = 0) => {
+  const place = (key: any, make: () => any, x: number, y: number, face: number, moving: boolean, prog: number | null, lift = 0, opts: any = {}) => {
     let r = S.rigs.get(key);
     if (!r) { r = make(); S.rigs.set(key, r); scene.add(r.g); }
     seen.add(key);
     const moved = Math.hypot((r.lx ?? x) - x, (r.ly ?? y) - y) > 0.05; r.lx = x; r.ly = y;
     r.g.position.set(x, lift, y); r.g.rotation.y = face;
-    r.moved = moving || moved;
+    r.moved = moving || moved; r.step = opts.step ?? 0; r.sprint = !!opts.sprint; r.slide = !!opts.slide;
     if (!r.dummy) pose(r, r.moved, t, prog);
     return r;
   };
   const faceTo = (x: number, y: number) => Math.atan2(x, y);
-  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.slashT > 0 ? 1 - game.slashT / game.slashMax : null, game.z);
-  holds(me, s.weapon ?? '', game.inCombat);
+  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.slashT > 0 ? 1 - game.slashT / game.slashMax : null, game.z, { step: game.slashStep, sprint: game.sprinting, slide: game.slideT > 0 });
+  holds(me, s.weapon ?? '', game.weaponDrawn);
   if (game.z > 0.2 && game.slashT <= 0) { // airborne pose
     me.la.rotation.set(-0.6, 0, -0.8); me.ra.rotation.set(-0.6, 0, 0.8); me.ll.rotation.x = -0.5; me.rl.rotation.x = 0.4;
   }
@@ -239,6 +260,19 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   if (me.helm !== (s.equippedGear.head ?? '')) { if (me.helmMesh) me.head.remove(me.helmMesh); me.helm = s.equippedGear.head ?? ''; me.helmMesh = me.helm ? cube(me.head, 4.8, 2.2, 4.8, hashColor(me.helm).getHex(), 0, 2.3, 0) : null; }
   if (!me.aura) { me.aura = new THREE.Mesh(new THREE.SphereGeometry(13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.22 })); me.aura.position.y = 11; me.g.add(me.aura); }
   me.aura.visible = game.auraActive > 0;
+  const ms = t * 1000; // afterimage trail for dodges and slides
+  if ((game.dodgeT > 0 || game.slideT > 0) && ms - (S.ghostAt ?? 0) > 40) {
+    S.ghostAt = ms;
+    const gh = me.g.clone(true);
+    gh.traverse((m: any) => { if (m.material) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.35; if (m.material.emissive) m.material.emissive.setHex(0x3366ff); } });
+    gh.userData.at = ms; scene.add(gh); S.ghosts.push(gh);
+  }
+  S.ghosts = S.ghosts.filter((gh: any) => {
+    const age = ms - gh.userData.at;
+    if (age > 300) { scene.remove(gh); return false; }
+    gh.traverse((m: any) => { if (m.material) m.material.opacity = 0.35 * (1 - age / 300); });
+    return true;
+  });
   if (game.parryT > 0) { if (!me.shield) { me.shield = cube(me.g, 12, 14, 0.8, 0x9fe8ff, 0, 12, 6, { transparent: true, opacity: 0.5, emissive: 0x66ccee }); } me.shield.visible = true; } else if (me.shield) me.shield.visible = false;
   for (const o of game.peers) {
     const c = classOf(o.race), r = place(o.id, () => makeRig(TUNIC[c], 0xe4c4a8, TUNIC[c]), o.x, o.y, 0, false, o.attacking ? (t * 3.5) % 1 : null);
@@ -279,10 +313,16 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
     const name = f.kind === 'dummy' ? 'Training Dummy' : `${f.name ?? z.enemy} Lv. ${z.tier + 1}`;
     text(sx, sy - 14, name, f.boss ? '#e8c547' : '#f87171');
     arc(sx, sy + 14, 24, f.hp / (f.max || f.hp), Math.PI * 1.2, Math.PI * 0.6);
+    if (f.mobSkill && f.kind !== 'dummy') { g.font = "10px 'Pixelify Sans', monospace"; text(sx, sy + 6, `[${f.mobSkill}]`, '#9ca3af'); g.font = "12px 'Pixelify Sans', monospace"; }
     if (f.hot && f.windMax) { // concentric parry telegraph: red ring shrinks onto the white baseline
       const [cx, cy] = proj(f.x, 6, f.y), prog = Math.min(1, 1 - f.wind / f.windMax);
-      g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 28, 0, 7); g.stroke();
-      g.strokeStyle = '#ef4444'; g.beginPath(); g.arc(cx, cy, 76 - 48 * prog, 0, 7); g.stroke();
+      if (f.amber) { // amber flash: dodge only, cannot be parried
+        g.fillStyle = `rgba(251,191,36,${0.2 + 0.2 * Math.sin(t * 20)})`; g.beginPath(); g.arc(cx, cy, 52, 0, 7); g.fill();
+        g.lineWidth = 3; g.strokeStyle = '#fbbf24'; g.stroke();
+      } else {
+        g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, 28, 0, 7); g.stroke();
+        g.strokeStyle = '#ef4444'; g.beginPath(); g.arc(cx, cy, 76 - 48 * prog, 0, 7); g.stroke();
+      }
     }
   }
   { const [sx, sy, ok] = proj(p.x + cam.fz * 5, 16, p.y - cam.fx * 5); // left shoulder: HP arc and diamond
@@ -300,6 +340,11 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   for (const o of game.peers) { const [sx, sy, ok] = proj(o.x, 16, o.y); if (ok) { text(sx, sy - 10, `${o.name} Lv${o.level}`, '#a7f3d0'); arc(sx, sy + 8, 20, o.hp / (o.maxHp || 1), Math.PI * 1.2, Math.PI * 0.6); } }
   const now = performance.now();
   game.fx = game.fx.filter((e) => now - e.at < 700);
+  game.rings = game.rings.filter((e) => now - e.at < 350);
+  for (const e of game.rings) {
+    const k = (now - e.at) / 350, [cx, cy, ok] = proj(e.x, 1, e.y), [ex] = proj(e.x + e.r * k, 1, e.y);
+    if (ok) { g.globalAlpha = 1 - k; g.lineWidth = 4; g.strokeStyle = e.col; g.beginPath(); g.arc(cx, cy, Math.abs(ex - cx) + 4, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  }
   for (const e of game.fx) { const [sx, sy, ok] = proj(e.x, 18 + (now - e.at) / 25, e.y); if (ok) text(sx, sy, e.text, '#fde047'); }
 }
 

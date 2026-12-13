@@ -28,7 +28,13 @@ export const CRAFTS: Partial<Record<LifeSkill, Craft[]>> = {
   Carpenter: [craft('Wooden Staff', { Timber: 3 }), craft('Shortbow', { Timber: 4 }), craft('Wooden Shield', { Timber: 5 })],
   Blacksmith: [craft('Iron Longsword', { 'Iron Ore': 4, Timber: 1 }), craft('Iron Dagger', { 'Iron Ore': 2, Timber: 1 }), craft('Iron Battle Axe', { 'Iron Ore': 5, Timber: 2 }),
     craft('Iron Helm', { 'Iron Ore': 4 }), craft('Iron Bracer', { 'Iron Ore': 3 }), craft('Copper Ring', { 'Iron Ore': 2 }), craft('Signet Ring', { 'Iron Ore': 3, 'Rune Fragment': 1 }),
-    craft('Girdle of Might', { 'Iron Ore': 4, 'Beast Hide': 1 }), craft('Iron Greaves', { 'Iron Ore': 5 }), craft('Iron Sabatons', { 'Iron Ore': 4, Timber: 1 }), craft('Reinforce +1', { 'Iron Ore': 3 })],
+    craft('Girdle of Might', { 'Iron Ore': 4, 'Beast Hide': 1 }), craft('Iron Greaves', { 'Iron Ore': 5 }), craft('Iron Sabatons', { 'Iron Ore': 4, Timber: 1 }), craft('Steel Claymore', { 'Iron Ore': 8, 'Rune Fragment': 2 }), craft('Twin Fang Stilettos', { 'Iron Ore': 6, 'Spirit Ash': 2 }),
+    craft('Halberd of the Watch', { 'Iron Ore': 8, Timber: 2, 'Rune Fragment': 1 }), craft('Runed Aether Staff', { Timber: 4, 'Rune Fragment': 4 }), craft('Composite Warbow', { Timber: 6, 'Beast Hide': 3 }),
+    craft('Shattered Oathblade', { 'Iron Ore': 12, 'Rune Fragment': 4, 'Spirit Ash': 3 }), craft('Crimson Nodachi', { 'Iron Ore': 12, 'Rune Fragment': 4, 'Spirit Ash': 3 }),
+    craft('Dragonbone Maul', { 'Iron Ore': 12, 'Dragon Scale': 2, 'Spirit Ash': 2 }), craft('Tempest Glaive', { 'Iron Ore': 12, 'Rune Fragment': 5, 'Spirit Ash': 2 }),
+    craft('Voidsteel Blade', { 'Void Core': 2, 'Iron Ore': 15, 'Rune Fragment': 5 }), craft('Ashen Executioner', { 'Void Core': 2, 'Iron Ore': 15, 'Dragon Scale': 2 }),
+    craft('Seraphic Spear', { 'Void Core': 2, 'Dragon Scale': 3, 'Spirit Ash': 4 }),
+    craft('Reinforce +1', { 'Iron Ore': 3 })],
 };
 const MASTERY_BONUS: Record<Primary, string[]> = {
   str: ['Swordsmanship', 'Heavy Arms', 'Polearms', 'Woodcutter', 'Carpenter', 'Blacksmith'],

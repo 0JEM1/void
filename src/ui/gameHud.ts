@@ -1,4 +1,4 @@
-import { CLASSES, GEAR_SLOTS, KIND_SLOTS, PRIMARY, SLOT_NAME, STAT_TIP, classBonus, classTitle, disciplineOf, gearDef, gearLines, hasAffinity, isWeapon, weaponPower, weaponStat, xpForLevel } from '../data/creationData';
+import { CLASSES, GEAR_SLOTS, KIND_SLOTS, PRIMARY, SLOT_NAME, STAT_TIP, classBonus, classTitle, disciplineOf, gearDef, gearLines, hasAffinity, isWeapon, weaponPower, CRIT, POSTURE, STANCE, SWING, artOf, rankOf, weaponStat, xpForLevel } from '../data/creationData';
 import { Game } from '../game/engine';
 import { getSave, getSettings, writeSave } from '../services/storage';
 import type { GearSlot, Primary, SlotId, Stat, Track } from '../types/game';
@@ -37,11 +37,15 @@ function weaponTip(g: Game, w: string) {
   const s = g.s, upg = s.weaponUpgrades[w] ?? 0, d = disciplineOf(w), stat = weaponStat(w), match = !!w && hasAffinity(s.mainClass, w);
   const lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
   const base = dmgOf(g, w), cur = dmgOf(g, s.weapon ?? ''), aura = s.stats.int * 0.75 + s.stats.wis * 0.75, ranged = d === 'Archery' || /Wand|Magic Staff/.test(w);
-  const lines = [w ? `${w} +${upg}` : 'Unarmed', `Discipline: ${d}`,
+  const swing = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008) * (SWING[d] ?? 1), art = w ? artOf(w) : undefined, rank = w ? rankOf(w) : '', bound = s.soulbound.includes(w);
+  const lines = [w ? `${w} +${upg}` : 'Unarmed', w ? `Rank ${rank}${bound ? '  SOULBOUND' : ''}` : 'Unranked', `Stance: ${STANCE[d].replace('_', ' ')}. Discipline: ${d}`,
     `Damage per hit: ${base.toFixed(1)}${g.auraActive > 0 ? ` + ${aura.toFixed(1)} Aura = ${(base + aura).toFixed(1)}` : ` (${(base + aura).toFixed(1)} with Aura)`}`,
+    `Swing ${swing.toFixed(2)}s. Posture break ${POSTURE[d] ?? 8} per hit, double on the third strike`,
     w ? `Scales with ${stat.toUpperCase()} x${weaponPower(w)}, upgrade +${upg} (+${upg * 15}% damage)` : 'Unarmed: scales with STR + 0.5x AGI',
-    `Mastery level ${lvl}: +${lvl * 2}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : 'Unarmed trains the Unarmed discipline',
-    ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'];
+    `Critical (R): ${CRIT[d]}`, art ? `Weapon Art (Y): ${art[0]}, x${art[2]} ${art[1]}` : '',
+    bound ? 'Soulbound: cannot be traded or sold' : '', rank === 'SS' ? `World-limited: ${s.worldRelicClaims[w] ?? 0}/10 claimed` : '',
+    `Mastery level ${lvl}: +${lvl * 2}% damage`, w ? (match ? 'Class Affinity: +25% damage' : 'Off-affinity: 100% stat scaling') : '',
+    ranged ? (d === 'Archery' ? 'Ranged. +10% critical chance' : 'Ranged spell attack') : 'Melee'].filter(Boolean);
   if (w !== (s.weapon ?? '')) lines.push('', 'Comparison vs. Equipped', `Replacing: ${s.weapon ?? 'Empty (Unarmed)'}`, `Damage: ${cur.toFixed(1)} -> ${base.toFixed(1)} (${base >= cur ? '+' : ''}${(base - cur).toFixed(1)})`);
   return lines.join('\n');
 }
@@ -116,7 +120,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     <div class="grid grid-cols-3 gap-1">${btn('inventory', 'Inventory (I)')} ${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
-    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (F)')}${btn('dodge', 'Dodge (Shift)')}${btn('jump', 'Jump (Space)')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
+    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (F)')}${btn('dodge', 'Dodge (Alt)')}${btn('draw', 'Draw / Sheathe (Q)')}${btn('crit')}${btn('art')}${btn('jump', 'Jump (Space)')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
   const log = (m: string, always = false) => {
     if (!always && !settings.combatLog) return;
     const box = $('#log', app), line = document.createElement('div');
@@ -144,7 +148,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.jump(), shift: () => game.dodge(), k: () => game.dashArt(), f: () => game.parry(), e: () => game.interact(), r: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), p: () => openSheet(), i: () => openInventory(), b: () => { release(); openBestiary(game); },
+    ' ': () => game.jump(), alt: () => game.dodge(), q: () => game.toggleWeapon(), y: () => game.art(), k: () => game.dashArt(), f: () => game.parry(), e: () => game.interact(), r: () => game.crit(), h: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), p: () => openSheet(), i: () => openInventory(), b: () => { release(); openBestiary(game); },
   };
   ['z', 'x', 'c', 't'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
@@ -163,7 +167,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     }
     if (e.key === 'Enter') { e.preventDefault(); release(); chat.focus(); return; }
     const k = e.key.toLowerCase();
-    if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+    if (k === ' ' || k.startsWith('arrow') || k === 'alt') e.preventDefault();
     keys.add(k);
     if (k === 'j') attackKey = true;
     if (!e.repeat) act[k]?.();
@@ -178,6 +182,9 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   };
   const canvas = $<HTMLCanvasElement>('#bg'), g = canvas.getContext('2d')!;
   hold(canvas, () => (attackKey = true), () => (attackKey = false));
+  let rdown: { x: number; y: number } | null = null; // a right-click without dragging is a feint
+  canvas.addEventListener('pointerdown', (e) => { if (e.button === 2) rdown = { x: e.clientX, y: e.clientY }; }, { signal });
+  canvas.addEventListener('pointerup', (e) => { if (e.button === 2 && rdown && Math.hypot(e.clientX - rdown.x, e.clientY - rdown.y) < 5) game.feint(); rdown = null; }, { signal });
   hold($('#attack', app), () => (attackKey = true), () => (attackKey = false));
   app.querySelectorAll<HTMLElement>('[data-dir]').forEach((el) => hold(el, () => pad.set(el.dataset.dir!, el.dataset.dir!.split(',').map(Number)), () => pad.delete(el.dataset.dir!)));
   addEventListener('contextmenu', (e) => { e.preventDefault(); }, { signal });
@@ -203,7 +210,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     };
     draw();
   };
-  const ids: Record<string, string> = { manifest: 'v', inventory: 'i', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'r', fly: 'k', parry: 'f', dodge: 'shift', jump: ' ' };
+  const ids: Record<string, string> = { manifest: 'v', inventory: 'i', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'h', crit: 'r', art: 'y', draw: 'q', fly: 'k', parry: 'f', dodge: 'alt', jump: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => click(app, `#q${i}`, () => game.useItem(i)));
@@ -284,6 +291,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     game.input.x = Math.sign(on('d', 'arrowright') - on('a', 'arrowleft') + touch.reduce((n, v) => n + v[0], 0));
     game.input.y = Math.sign(on('s', 'arrowdown') - on('w', 'arrowup') + touch.reduce((n, v) => n + v[1], 0));
     game.input.attack = attackKey;
+    game.input.sprint = keys.has('shift');
     if (document.querySelector('dialog')) for (const k in game.s.zoneTimers) game.s.zoneTimers[k] += gap; // paused
     else game.update(dt);
     canvas.width = innerWidth; canvas.height = innerHeight; g.imageSmoothingEnabled = false;
@@ -310,7 +318,11 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
       if (el.dataset.tip !== t) el.dataset.tip = t;
     });
     set('use', game.context() ? `${game.context()} (E)` : 'Interact');
-    set('heal', `Recover ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
+    set('heal', `Recover (H) ${s.recoveryCharges}/${s.maxRecoveryCharges}`);
+    const wpn = s.weapon ?? '', wd = disciplineOf(wpn), wart = artOf(wpn);
+    set('crit', game.critCd > 0 ? `${CRIT[wd]} ${Math.ceil(game.critCd)}s` : `${CRIT[wd]} (R)`);
+    set('art', wart ? (game.artCd > 0 ? `${wart[0]} ${Math.ceil(game.artCd)}s` : `Weapon Art: ${wart[0]} (Y)`) : 'Weapon Art (Y): none');
+    set('draw', game.weaponDrawn ? 'Sheathe (Q)' : 'Draw (Q)');
     const aura = s.unlockedAura === 'none' ? 'Locked (Req: Lv.50 Weapon Mastery)' : `Manifest ${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura (V)`;
     set('manifest', game.auraActive > 0 ? `Aura ${Math.ceil(game.auraActive)}s` : game.auraCd > 0 && s.unlockedAura !== 'none' ? `Aura recovering ${Math.ceil(game.auraCd)}s` : aura);
     const art = CLASSES[s.mainClass].dash;
