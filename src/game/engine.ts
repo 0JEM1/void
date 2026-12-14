@@ -207,7 +207,7 @@ export class Game {
   }
   input = { x: 0, y: 0, attack: false, sprint: false };
   dashCd = 0; guardAt = -99; clock = 0; combatT = 0; slashT = 0; slashMax = 0.32; z = 0; vz = 0;
-  sprinting = false; slideT = 0; vaultT = 0; plunging = false; slashStep = 0; lastSwing = -9; pending: (() => void) | null = null; manualDraw = false; sheathed = false; critCd = 0; artCd = 0;
+  sprinting = false; runAtkT = 0; slideT = 0; vaultT = 0; plunging = false; slashStep = 0; lastSwing = -9; pending: (() => void) | null = null; manualDraw = false; sheathed = false; critCd = 0; artCd = 0;
   rings: { x: number; y: number; r: number; col: string; at: number }[] = []; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
   private atk = 0; parryT = 0; private parryCd = 0; dodgeT = 0; face = { x: 1, y: 0 };
   constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); this.refreshAura(); }
@@ -539,7 +539,7 @@ export class Game {
     const s = this.s, p = s.position;
     this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt; this.clock += dt;
     this.combatT = Math.max(0, this.combatT - dt); this.slashT = Math.max(0, this.slashT - dt);
-    this.slideT = Math.max(0, this.slideT - dt); this.vaultT = Math.max(0, this.vaultT - dt); this.critCd = Math.max(0, this.critCd - dt); this.artCd = Math.max(0, this.artCd - dt);
+    this.slideT = Math.max(0, this.slideT - dt); this.vaultT = Math.max(0, this.vaultT - dt); this.critCd = Math.max(0, this.critCd - dt); this.runAtkT = Math.max(0, this.runAtkT - dt); this.artCd = Math.max(0, this.artCd - dt);
     if (this.pending && this.slashT <= this.slashMax * 0.5) { const run = this.pending; this.pending = null; run(); }
     if (this.z > 0 || this.vz > 0) { this.z += this.vz * dt; this.vz -= 155 * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; if (this.plunging) this.slam(); } }
     if (this.auraActive > 0) { this.auraActive -= dt; if (this.auraActive <= 0) { this.auraCd = 60; this.log('Your aura fades'); } } else this.auraCd -= dt; this.stealth -= dt;
@@ -547,13 +547,16 @@ export class Game {
     // screen direction to isometric world: up = northwest
     let x = -this.input.x * cam.fz - this.input.y * cam.fx, y = this.input.x * cam.fx - this.input.y * cam.fz; // relative to the camera
     const len = Math.hypot(x, y);
-    if (len) this.face = { x: x / len, y: y / len };
+    // shift lock: face where the camera looks and strafe along the input; otherwise turn toward the input
+    if (cam.shiftLock) this.face = { x: cam.fx, y: cam.fz };
+    else if (len) this.face = { x: x / len, y: y / len };
+    const dir = cam.shiftLock ? { x: len ? x / len : cam.fx, y: len ? y / len : cam.fz } : this.face;
     const base = 30 + s.stats.agi * 1.5;
-    this.sprinting = this.input.sprint && len > 0 && s.currentAura > 1 && this.z <= 0 && this.slideT <= 0;
-    if (this.sprinting) s.currentAura = Math.max(0, s.currentAura - 3 * dt);
-    const agi = this.slideT > 0 ? base * 1.85 : this.dodgeT > 0 ? 140 : len || this.vaultT > 0 ? base * (this.sprinting ? 1.45 : 1) * (this.vaultT > 0 ? 1.4 : 1) : 0;
+    this.sprinting = this.input.sprint && len > 0 && s.currentAura > 2 && this.z <= 0 && this.slideT <= 0;
+    if (this.sprinting) s.currentAura = Math.max(0, s.currentAura - 8 * dt);
+    const agi = this.slideT > 0 ? base * 1.85 : this.dodgeT > 0 ? 140 : this.runAtkT > 0 ? base * 1.75 : len || this.vaultT > 0 ? base * (this.sprinting ? 1.45 : 1) * (this.vaultT > 0 ? 1.4 : 1) : 0;
     const prevX = p.x, prevY = p.y;
-    const nx = Math.max(4, Math.min(636, p.x + this.face.x * agi * dt)), ny = Math.max(4, Math.min(636, p.y + this.face.y * agi * dt));
+    const nx = Math.max(4, Math.min(636, p.x + dir.x * agi * dt)), ny = Math.max(4, Math.min(636, p.y + dir.y * agi * dt));
     if (!this.solid(nx, p.y)) p.x = nx;
     if (!this.solid(p.x, ny)) p.y = ny;
     // water blocks movement except along the two piers
@@ -570,21 +573,22 @@ export class Game {
     const gate = this.props.find((t) => t.to && this.dist(t) < 7);
     if (gate) return this.travel(gate.to!);
     if (p.x > 384 && p.x < 400 && p.y > 96 && p.y < 112) s.currentHp -= 6 * dt; // thorn patch
-    s.currentAura = Math.min(s.stats.aura, s.currentAura + (2 + s.stats.con * 0.1) * dt);
+    if (!this.sprinting) s.currentAura = Math.min(s.stats.aura, s.currentAura + (2 + s.stats.con * 0.1) * dt); // no regeneration while sprinting
     s.currentMp = Math.min(s.stats.mana, s.currentMp + (1 + s.stats.int * 0.1) * dt);
     if (this.input.attack && this.z > 2 && !this.plunging) { // aerial plunge
       this.plunging = true; this.vz = -130; this.combatT = 5; this.slashT = this.slashMax; this.manualDraw = false; this.sheathed = false;
     }
     if (this.input.attack && this.atk <= 0 && !this.plunging) {
       const w = s.weapon ?? '', spell = /Wand|Magic Staff/.test(w), d = disciplineOf(w);
-      const t = this.near(this.foes, spell || isBow(w) ? 60 : 18);
+      const t = this.near(this.foes, spell || isBow(w) ? 60 : this.sprinting ? 25 : 18);
       this.manualDraw = false; this.sheathed = false;
       this.slashStep = this.clock - this.lastSwing < 1.2 ? (this.slashStep + 1) % 3 : 0; this.lastSwing = this.clock;
+      if (this.sprinting) this.runAtkT = 0.28; // running lunge
       this.atk = Math.max(0.3, 0.55 - (s.stats.agi - 10) * 0.008) * (SWING[d] ?? 1);
       this.slashT = this.slashMax = 0.32; this.combatT = 5; // swings happen in open air too
       if (t) {
         const level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0, step = this.slashStep;
-        let dmg = this.baseDmg(w) * (step === 2 ? 1.5 : step === 1 ? 1.1 : 1);
+        let dmg = this.baseDmg(w) * (step === 2 ? 1.5 : step === 1 ? 1.1 : 1) * (this.sprinting ? 1.2 : 1);
         if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
         if (this.auraActive > 0) dmg += s.stats.int * 0.75 + s.stats.wis * 0.75;
         const gain = t.kind === 'dummy' ? 2 : t.boss ? 14 : 8;

@@ -1,13 +1,40 @@
 import * as THREE from 'three';
 import { BESTIARY } from '../data/bestiary';
-import { STANCE, disciplineOf } from '../data/creationData';
+import { STANCE, disciplineOf, rankOf } from '../data/creationData';
 import { HUBS } from '../data/quests';
 import { BIOMES, PORTS, ZONES } from '../data/worldMap';
 import type { Game, Thing } from './engine';
 
 export const WATER = [...PORTS, 'sunken', 'fountain', 'liurnia', 'undine'];
 /** Third-person camera state. fx/fz is the ground direction the camera faces; movement is relative to it. */
-export const cam = { yaw: 0, zoom: 1, fx: 0, fz: -1 };
+export const cam = { yaw: 0, zoom: 1, fx: 0, fz: -1, shiftLock: false };
+let lockEl: HTMLElement | undefined;
+/** Ctrl: lock the pointer and turn with the mouse. Falls back to a plain toggle if the browser blocks pointer lock. */
+export function toggleShiftLock() {
+  if (!lockEl) return;
+  if (cam.shiftLock) { if (document.pointerLockElement) document.exitPointerLock(); cam.shiftLock = false; return; }
+  cam.shiftLock = true;
+  try { const r: any = lockEl.requestPointerLock(); r?.catch?.(() => {}); } catch { /* keep the plain toggle */ }
+}
+const smooth = (a: number) => a * a * (3 - 2 * a);
+/** Ground height. Flat on the crossroads and in the town square, rolling hills in the wilds, ridges at the borders, a carved riverbed in water zones. */
+export function terrainY(x: number, z: number, zoneId: string, town: boolean, wet: boolean) {
+  const road = Math.min(Math.abs(x - 328), Math.abs(z - 328)) - 22;
+  const plaza = town ? Math.max(20 - x, x - 400, 200 - z, z - 530) : 99;
+  const k = smooth(Math.max(0, Math.min(1, Math.min(road, plaza) / 50)));
+  const seed = [...zoneId].reduce((n, c) => n + c.charCodeAt(0), 0);
+  const hills = (Math.sin(x * 0.011 + seed) * Math.cos(z * 0.013 - seed) * 0.5 + 0.5) * 14 + (Math.sin(x * 0.031 + 1) * Math.sin(z * 0.027) + 1) * 2;
+  const edge = Math.min(x, z, 640 - x, 640 - z), ridge = edge < 60 ? (1 - edge / 60) * 22 * (0.6 + 0.4 * Math.sin(x * 0.09 + z * 0.07)) : 0;
+  let y = k * (4 + hills * 0.78 + ridge);
+  if (wet && z > 520) { const c = Math.min(1, (z - 520) / 24); y = y * (1 - c) - 2.5 * c; }
+  return y;
+}
+const AURA: Record<string, number> = { Warrior: 0xffc83a, Mage: 0x38bdf8, Rogue: 0x34d399 };
+const RANK_FX: Record<string, { color: number; emissive: number; metal: number; guard?: number } | undefined> = {
+  A: { color: 0x9fe8ff, emissive: 0x1d4a5a, metal: 0.9, guard: 0xe8c547 }, // cyan and gold sheen
+  S: { color: 0x8b5cf6, emissive: 0x7a1030, metal: 0.8 }, // violet with a crimson edge
+  SS: { color: 0xffe08a, emissive: 0xd02a20, metal: 1 }, // radiant gold and crimson core
+};
 const TUNIC: Record<string, number> = { Warrior: 0x4a6fa5, Mage: 0x7c4dbd, Rogue: 0x2f8f63 };
 const LABEL: Record<string, string> = { timber: 'Ancient Timber', vein: 'Ore Vein', water: 'Fishing Spot', herb: 'Wild Herbs', loom: 'Loom', bench: 'Workbench', anvil: 'Anvil', fire: 'Campfire', npc: 'Traveller', board: 'Town Hall', chest: 'Chest', dungeon: 'Sealed Entrance' };
 const OUT = '#090a10';
@@ -65,7 +92,8 @@ function pose(r: any, moving: boolean, t: number, prog: number | null, raise = f
   }
   const st = STEPS[r.step ?? 0];
   if (prog !== null) {
-    if (r.kind === 'bow') { r.la.rotation.x = -1.55; ra = -1.35; }
+    if (r.lunge && r.kind !== 'bow' && r.kind !== 'staff') { ra = -1.5; r.torso.rotation.x = 0.7; r.torso.rotation.y = lerp(0.9, -0.9, prog); crescent = Math.sin(Math.PI * prog); }
+    else if (r.kind === 'bow') { r.la.rotation.x = -1.55; ra = -1.35; }
     else if (r.kind === 'staff') ra = -1.45 * Math.sin(Math.PI * prog);
     else if (prog < 0.25) { const k = prog / 0.25; ra = lerp(-0.55, st.a0, k); r.torso.rotation.y = 0.35 * st.tw * k; }
     else if (prog < 0.65) { const k = (prog - 0.25) / 0.4; ra = lerp(st.a0, st.a1, k * k); r.torso.rotation.y = lerp(0.35, -0.45, k) * st.tw; crescent = 1 - k; }
@@ -87,18 +115,33 @@ function holds(r: any, w: string, drawn: boolean) {
   if (!r.wm || r.weapon !== w) {
     r.weapon = w; r.drawn = undefined; r.gem = null;
     if (r.wm) r.wm.parent?.remove(r.wm);
-    const d = disciplineOf(w), m = (r.wm = new THREE.Group());
+    (r.auraMeshes ?? []).forEach((a: any) => a.parent?.remove(a)); r.auraMeshes = [];
+    const d = disciplineOf(w), m = (r.wm = new THREE.Group()), fx = w ? RANK_FX[rankOf(w)] : undefined;
+    const glow = (parent: any, geo: any, x: number, y: number, z: number) => {
+      const a = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.4, depthWrite: false }));
+      a.position.set(x, y, z); a.visible = false; parent.add(a); r.auraMeshes.push(a); return a;
+    };
+    const tint = (mesh: any) => { if (fx) { mesh.material.color.setHex(fx.color); mesh.material.emissive.setHex(fx.emissive); mesh.material.metalness = fx.metal; } };
     r.kind = !w ? 'fist' : d === 'Archery' ? 'bow' : d === 'Spellcraft' || /Staff/.test(w) ? 'staff' : 'melee';
     r.stance = STANCE[d] ?? 'martial_boxer';
-    if (r.kind === 'fist') cube(m, 3, 3, 3, 0xddd6c8);
-    else if (r.kind === 'bow') {
+    if (r.kind === 'fist') {
+      cube(m, 3, 3, 3, 0xddd6c8);
+      glow(r.ra, new THREE.BoxGeometry(3.3, 3.3, 3.3), 0, -8, 0); glow(r.la, new THREE.BoxGeometry(3.3, 3.3, 3.3), 0, -8, 0);
+    } else if (r.kind === 'bow') {
       const geo = new THREE.TorusGeometry(6, 0.4, 4, 12, Math.PI); geo.rotateZ(Math.PI / 2);
-      const bow = new THREE.Mesh(geo, mat(0xa5703f)); bow.rotation.y = Math.PI / 2; bow.castShadow = true; m.add(bow); cube(m, 0.15, 12, 0.15, 0xeeeeee);
-    } else if (r.kind === 'staff') { cube(m, 0.8, 18, 0.8, 0x8a5e38, 0, 4, 0); r.gem = cube(m, 2.2, 2.2, 2.2, 0x7fe0ff, 0, 13.5, 0, { emissive: 0x2288aa }); }
-    else {
+      const bow = new THREE.Mesh(geo, mat(0xa5703f)); bow.rotation.y = Math.PI / 2; bow.castShadow = true; m.add(bow); cube(m, 0.15, 12, 0.15, 0xeeeeee); tint(bow);
+      const coat = glow(m, new THREE.TorusGeometry(6, 0.75, 6, 14, Math.PI), 0, 0, 0); coat.geometry.rotateZ(Math.PI / 2); coat.rotation.y = Math.PI / 2;
+    } else if (r.kind === 'staff') {
+      tint(cube(m, 0.8, 18, 0.8, 0x8a5e38, 0, 4, 0)); r.gem = cube(m, 2.2, 2.2, 2.2, 0x7fe0ff, 0, 13.5, 0, { emissive: 0x2288aa });
+      glow(m, new THREE.BoxGeometry(1.5, 18.6, 1.5), 0, 4, 0); glow(m, new THREE.BoxGeometry(3.3, 3.3, 3.3), 0, 13.5, 0);
+      if (rankOf(w) === 'SS') cube(m, 0.4, 18, 0.4, 0xfff2b0, 0, 4, 0, { emissive: 0xffa000 });
+    } else {
       const len = d === 'Daggers' ? 6 : 12;
-      cube(m, 0.9, len, 1.6, 0xd7dde8, 0, len / 2 + 1, 0); cube(m, 4, 0.8, 1, 0x8a5e38, 0, 1, 0);
+      tint(cube(m, 0.9, len, 1.6, 0xd7dde8, 0, len / 2 + 1, 0)); cube(m, 4, 0.8, 1, fx?.guard ?? 0x8a5e38, 0, 1, 0);
       if (d === 'Heavy Arms') cube(m, 6, 4, 1.4, 0xaab2c0, 0, len, 0);
+      if (rankOf(w) === 'SS') cube(m, 0.4, len, 0.9, 0xfff2b0, 0, len / 2 + 1, 0, { emissive: 0xffa000 }); // radiant core
+      glow(m, new THREE.BoxGeometry(1.7, len + 0.8, 2.5), 0, len / 2 + 1, 0);
+      if (d === 'Heavy Arms') glow(m, new THREE.BoxGeometry(6.8, 4.8, 2.2), 0, len, 0);
     }
   }
   if (r.drawn === drawn) return;
@@ -108,16 +151,29 @@ function holds(r: any, w: string, drawn: boolean) {
   else if (drawn) { (r.kind === 'bow' ? r.la : r.ra).add(m); m.position.set(0, -7.5, 0.5); m.rotation.set(r.kind === 'bow' ? 0 : r.kind === 'staff' ? Math.PI / 2.4 : Math.PI / 2, 0, 0); }
   else { r.g.add(m); m.position.set(0, 12, -2.4); m.rotation.set(0, 0, 0.65); }
 }
-const tree = (parent: any, x: number, z: number, s = 1) => {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); parent.add(g);
+const tree = (parent: any, x: number, z: number, s = 1, y = 0) => {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
   cube(g, 3, 14, 3, 0x6b4a2e, 0, 7, 0); cone(g, 11, 20, 0x1f5a32, 0, 22, 0); cone(g, 8, 18, 0x2a7040, 0, 34, 0);
   return g;
 };
 
+function flora(parent: any, x: number, z: number, s: number, kind: string, y: number) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
+  if (kind === 'dead') { // twisted ash tree
+    cube(g, 2.6, 22, 2.6, 0x4a4540, 0, 11, 0).rotation.z = 0.12;
+    for (const [bx, by, rz] of [[4, 17, -0.9], [-4, 13, 0.9], [3, 9, -0.7]]) cube(g, 1.4, 10, 1.4, 0x4a4540, bx, by, 0).rotation.z = rz;
+  } else if (kind === 'pine') {
+    cube(g, 2.6, 12, 2.6, 0x5a3f2a, 0, 6, 0);
+    for (const [r, h, yy] of [[10, 14, 16], [8, 14, 25], [6, 12, 34], [4, 10, 42]]) cone(g, r, h, 0x1d5a3a, 0, yy, 0, 7);
+  } else { // broad-canopy oak
+    cube(g, 3, 13, 3, 0x6b4a2e, 0, 6.5, 0);
+    const c = new THREE.Mesh(new THREE.IcosahedronGeometry(13, 0), mat(0x2f7a3f)); c.scale.y = 0.75; c.position.y = 22; c.castShadow = true; g.add(c);
+  }
+}
 function buildProps(S: any, game: Game, grp: any) {
   S.flames = []; S.npcs = [];
   for (const t of game.props) {
-    const g = new THREE.Group(); g.position.set(t.x, 0, t.y); grp.add(g);
+    const g = new THREE.Group(); g.position.set(t.x, S.hy(t.x, t.y), t.y); grp.add(g);
     switch (t.kind) {
       case 'fire': {
         cube(g, 8, 1.6, 1.6, 0x6b4a2e, 0, 0.8, 0); cube(g, 1.6, 1.6, 8, 0x6b4a2e, 0, 1.6, 0);
@@ -130,7 +186,7 @@ function buildProps(S: any, game: Game, grp: any) {
         col.position.y = 23; g.add(col); const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 0.9, 8, 24), mat(0xc9f4ff, { emissive: 0x88ddee })); ring.rotation.x = Math.PI / 2; ring.position.y = 1; g.add(ring); break;
       }
       case 'npc': { const r = makeRig(0xb9a36a, 0xe4c4a8, 0x4a3a2a); g.add(r.g); S.npcs.push(r); break; }
-      case 'timber': g.remove(); grp.remove(g); tree(grp, t.x, t.y, 1.5); break;
+      case 'timber': g.remove(); grp.remove(g); tree(grp, t.x, t.y, 1.5, S.hy(t.x, t.y)); break;
       case 'vein': cube(g, 16, 8, 14, 0x6d717c, 0, 4, 0); cube(g, 10, 7, 9, 0x868b97, 1, 10, 1); cube(g, 2, 8, 2, 0x7fe0ff, -2, 15, 0, { emissive: 0x2288aa }); cube(g, 2, 4, 2, 0xe8c547, 4, 12, 2); break;
       case 'herb': for (let i = 0; i < 4; i++) cone(g, 1.6, 6, 0x4caf50, (i - 1.5) * 3, 3, (i % 2) * 2, 5); break;
       case 'water': { const ring = new THREE.Mesh(new THREE.TorusGeometry(5, 0.4, 6, 20), mat(0xbfe9ff)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.4; g.add(ring); cube(g, 1.6, 1.6, 1.6, 0xe8453c, 0, 1, 0); break; }
@@ -144,6 +200,7 @@ function buildProps(S: any, game: Game, grp: any) {
 }
 function buildZone(S: any, game: Game) {
   const z = game.zone, wet = WATER.includes(z.id), town = HUBS.includes(z.id);
+  S.hy = (x: number, zz: number) => terrainY(x, zz, z.id, town, wet);
   if (S.zone) S.scene.remove(S.zone);
   const grp = (S.zone = new THREE.Group()); S.scene.add(grp);
   const c = document.createElement('canvas'); c.width = c.height = 1024;
@@ -155,8 +212,13 @@ function buildZone(S: any, game: Game) {
   if (wet) R(0, 528, 640, 16, '#c2a878');
   R(384, 96, 16, 16, '#5b2a3a');
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(640, 640), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.set(320, 0, 320); ground.receiveShadow = true; grp.add(ground);
+  const geo = new THREE.PlaneGeometry(640, 640, 96, 96);
+  geo.rotateX(-Math.PI / 2); geo.translate(320, 0, 320);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, S.hy(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+  ground.receiveShadow = true; grp.add(ground);
   S.water = null;
   if (wet) {
     S.water = new THREE.Mesh(new THREE.PlaneGeometry(640, 96), new THREE.MeshStandardMaterial({ color: 0x2c7da0, roughness: 0.2, transparent: true, opacity: 0.88 }));
@@ -168,10 +230,35 @@ function buildZone(S: any, game: Game) {
     const pv = new THREE.Group(); pv.position.set(b.x, 34 + 11, b.y); pv.scale.x = b.w / b.d; grp.add(pv);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(b.d * 0.78, 22, 4), mat(b.roof)); roof.rotation.y = Math.PI / 4; roof.castShadow = true; pv.add(roof);
   }
+  const kind = ['caelid', 'ashina', 'hirata', 'mibu'].includes(z.id) ? 'dead' : ['snow', 'stone'].includes(z.biome) ? 'pine' : 'oak';
   for (let k2 = 0; k2 < 90; k2++) {
     const x = ((k2 * 97 + 23) % 600) + 20, y = ((k2 * 57 + ((k2 * k2 * 13) % 160) + 17) % 600) + 20;
     if ((x < 400 && y > 180 && y < 540) || Math.abs(x - 328) < 24 || Math.abs(y - 328) < 24 || (wet && y > 500)) continue;
-    tree(grp, x, y, 0.9 + (k2 % 5) * 0.12);
+    flora(grp, x, y, 0.9 + (k2 % 5) * 0.12, kind, S.hy(x, y));
+  }
+  // landmarks: stone arches and rune obelisks on the crossroads, border boulders, lanterns in town, shore rocks
+  const H = S.hy, at = (m: any, x: number, zz: number, rot = 0) => { m.position.set(x, H(x, zz), zz); m.rotation.y = rot; grp.add(m); return m; };
+  for (const [ax, az, rot] of [[328, 140, 0], [328, 516, 0], [520, 328, Math.PI / 2]]) {
+    const a = at(new THREE.Group(), ax, az, rot);
+    cube(a, 5, 30, 5, 0x8d8a96, -18, 15, 0); cube(a, 5, 30, 5, 0x8d8a96, 18, 15, 0); cube(a, 42, 6, 7, 0x77747f, 0, 32, 0); cube(a, 12, 4, 8, 0x8d8a96, 0, 37, 0);
+  }
+  for (const [ox2, oz2] of [[300, 300], [356, 300], [300, 356], [356, 356]]) {
+    const o = at(new THREE.Group(), ox2, oz2);
+    cube(o, 5, 26, 5, 0x4a4858, 0, 13, 0); cube(o, 1.2, 14, 5.2, 0x22d3ee, 0, 14, 0, { emissive: 0x22d3ee }); cube(o, 5.2, 1.2, 1.2, 0x22d3ee, 0, 22, 0, { emissive: 0x22d3ee });
+  }
+  for (let i = 0; i < 36; i++) {
+    const side = i % 4, along = (i * 53 + 17) % 600 + 20, depth = (i * 29) % 40 + 4, bx = side < 2 ? along : side === 2 ? depth : 640 - depth, bz = side < 2 ? (side ? 640 - depth : depth) : along;
+    const r = 4 + (i % 5) * 2, rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), mat(0x6d717c)); rock.scale.y = 0.7; rock.castShadow = true;
+    rock.position.set(bx, H(bx, bz) + r * 0.3, bz); rock.rotation.set(i, i * 2, 0); grp.add(rock);
+  }
+  if (town) for (const [lx, lz] of [[150, 314], [250, 342], [314, 420], [342, 260]]) {
+    const l = at(new THREE.Group(), lx, lz);
+    cube(l, 1.2, 16, 1.2, 0x5a3d26, 0, 8, 0); cube(l, 3, 3, 3, 0xffb060, 0, 17, 0, { emissive: 0xffa040 });
+    const light = new THREE.PointLight(0xffb060, 1.4, 70); light.position.y = 18; l.add(light);
+  }
+  if (wet) for (let i = 0; i < 12; i++) {
+    const rx2 = (i * 71 + 30) % 600 + 20; if ((rx2 > 150 && rx2 < 200) || (rx2 > 310 && rx2 < 360)) continue;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3 + (i % 3), 0), mat(0x7d8088)); rock.position.set(rx2, H(rx2, 530) + 1, 524 + (i % 4) * 4); rock.castShadow = true; grp.add(rock);
   }
   buildProps(S, game, grp);
   const sky = new THREE.Color(BIOMES[z.biome][1]).lerp(new THREE.Color(0x9ec8ff), 0.7);
@@ -200,7 +287,9 @@ function init(overlay: HTMLCanvasElement) {
   let drag = false;
   overlay.addEventListener('pointerdown', (e) => { if (e.button === 2) { drag = true; overlay.setPointerCapture(e.pointerId); } });
   overlay.addEventListener('pointerup', () => { drag = false; });
-  overlay.addEventListener('pointermove', (e) => { if (drag) cam.yaw -= e.movementX * 0.006; });
+  overlay.addEventListener('pointermove', (e) => { if (drag || cam.shiftLock) cam.yaw -= e.movementX * 0.006; });
+  lockEl = overlay;
+  document.addEventListener('pointerlockchange', () => { cam.shiftLock = document.pointerLockElement === overlay; });
   overlay.addEventListener('wheel', (e) => { cam.zoom = Math.max(0.5, Math.min(2, cam.zoom * (1 + e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
   addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('game') || document.querySelector('dialog')) return;
@@ -220,9 +309,10 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   // over-the-shoulder camera
   const ox = (6.8 * Math.cos(cam.yaw) + 23 * Math.sin(cam.yaw)) * cam.zoom, oz = (-6.8 * Math.sin(cam.yaw) + 23 * Math.cos(cam.yaw)) * cam.zoom, len = Math.hypot(ox, oz);
   cam.fx = -ox / len; cam.fz = -oz / len;
-  S.ty = (S.ty ?? 7.2) + (7.2 + game.z * 0.5 - (S.ty ?? 7.2)) * 0.2; // follows the jump smoothly
-  camera.position.set(p.x + ox, 13.5 * cam.zoom, p.y + oz);
-  camera.lookAt(p.x - cam.fz * 3.6, S.ty, p.y + cam.fx * 3.6);
+  const gy = S.hy(p.x, p.y); S.gy = (S.gy ?? gy) + (gy - (S.gy ?? gy)) * 0.15; // ride the terrain smoothly
+  S.ty = (S.ty ?? 7.2) + (7.2 + game.z * 0.5 - (S.ty ?? 7.2)) * 0.2;
+  camera.position.set(p.x + ox, S.gy + 13.5 * cam.zoom, p.y + oz);
+  camera.lookAt(p.x - cam.fz * 3.6, S.gy + S.ty, p.y + cam.fx * 3.6);
   S.sun.position.set(p.x + 90, 150, p.y + 60); S.sun.target.position.set(p.x, 0, p.y);
 
   // grass blades wrap around the player
@@ -230,7 +320,7 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
   S.seeds.forEach(([sx, sz, hh, ph]: number[], i: number) => {
     const x = wrap(sx + Math.floor(p.x / 300) * 300, p.x), zz = wrap(sz + Math.floor(p.y / 300) * 300, p.y), d = S.dummy;
     if (onPath(game, x, zz, town, wet)) d.scale.set(0, 0, 0);
-    else { d.position.set(x, 2 * hh, zz); d.rotation.set(0, ph, Math.sin(t * 1.6 + x * 0.08) * 0.28); d.scale.set(1, hh, 1); }
+    else { d.position.set(x, S.hy(x, zz) + 2 * hh, zz); d.rotation.set(0, ph, Math.sin(t * 1.6 + x * 0.08) * 0.28); d.scale.set(1, hh, 1); }
     d.updateMatrix(); S.grass.setMatrixAt(i, d.matrix);
   });
   S.grass.instanceMatrix.needsUpdate = true;
@@ -245,21 +335,20 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
     if (!r) { r = make(); S.rigs.set(key, r); scene.add(r.g); }
     seen.add(key);
     const moved = Math.hypot((r.lx ?? x) - x, (r.ly ?? y) - y) > 0.05; r.lx = x; r.ly = y;
-    r.g.position.set(x, lift, y); r.g.rotation.y = face;
-    r.moved = moving || moved; r.step = opts.step ?? 0; r.sprint = !!opts.sprint; r.slide = !!opts.slide;
+    r.g.position.set(x, S.hy(x, y) + lift, y); r.g.rotation.y = face;
+    r.moved = moving || moved; r.step = opts.step ?? 0; r.sprint = !!opts.sprint; r.slide = !!opts.slide; r.lunge = !!opts.lunge;
     if (!r.dummy) pose(r, r.moved, t, prog);
     return r;
   };
   const faceTo = (x: number, y: number) => Math.atan2(x, y);
-  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.slashT > 0 ? 1 - game.slashT / game.slashMax : null, game.z, { step: game.slashStep, sprint: game.sprinting, slide: game.slideT > 0 });
+  const me = place('me', () => makeRig(TUNIC[s.mainClass], 0xe4c4a8, s.mainClass === 'Warrior' ? 0x6b3f22 : TUNIC[s.mainClass]), p.x, p.y, faceTo(game.face.x, game.face.y), !!(game.input.x || game.input.y), game.slashT > 0 ? 1 - game.slashT / game.slashMax : null, game.z, { step: game.slashStep, sprint: game.sprinting, slide: game.slideT > 0, lunge: game.runAtkT > 0 });
   holds(me, s.weapon ?? '', game.weaponDrawn);
   if (game.z > 0.2 && game.slashT <= 0) { // airborne pose
     me.la.rotation.set(-0.6, 0, -0.8); me.ra.rotation.set(-0.6, 0, 0.8); me.ll.rotation.x = -0.5; me.rl.rotation.x = 0.4;
   }
   me.torso.material.color.set(s.equippedGear.chest ? hashColor(s.equippedGear.chest) : TUNIC[s.mainClass]);
   if (me.helm !== (s.equippedGear.head ?? '')) { if (me.helmMesh) me.head.remove(me.helmMesh); me.helm = s.equippedGear.head ?? ''; me.helmMesh = me.helm ? cube(me.head, 4.8, 2.2, 4.8, hashColor(me.helm).getHex(), 0, 2.3, 0) : null; }
-  if (!me.aura) { me.aura = new THREE.Mesh(new THREE.SphereGeometry(13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.22 })); me.aura.position.y = 11; me.g.add(me.aura); }
-  me.aura.visible = game.auraActive > 0;
+  (me.auraMeshes ?? []).forEach((a: any) => { a.visible = game.auraActive > 0; a.material.color.setHex(AURA[s.mainClass]); a.material.opacity = 0.34 + 0.14 * Math.sin(t * 7); });
   const ms = t * 1000; // afterimage trail for dodges and slides
   if ((game.dodgeT > 0 || game.slideT > 0) && ms - (S.ghostAt ?? 0) > 40) {
     S.ghostAt = ms;
@@ -299,8 +388,12 @@ export function render(game: Game, g: CanvasRenderingContext2D, w: number, h: nu
 
   // overlay: bars, telegraph rings, labels
   g.clearRect(0, 0, w, h);
+  if (cam.shiftLock) { // shift lock reticle
+    g.lineWidth = 5; g.strokeStyle = OUT; g.beginPath(); g.arc(w / 2, h / 2, 11, 0, 7); g.stroke(); g.fillStyle = OUT; g.beginPath(); g.arc(w / 2, h / 2, 4, 0, 7); g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(w / 2, h / 2, 11, 0, 7); g.stroke(); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(w / 2, h / 2, 2, 0, 7); g.fill();
+  }
   g.textAlign = 'center'; g.font = "12px 'Pixelify Sans', monospace";
-  const proj = (x: number, y: number, zz: number): [number, number, boolean] => { S.v.set(x, y, zz).project(camera); return [(S.v.x * 0.5 + 0.5) * w, (-S.v.y * 0.5 + 0.5) * h, S.v.z < 1]; };
+  const proj = (x: number, y: number, zz: number): [number, number, boolean] => { S.v.set(x, y + S.hy(x, zz), zz).project(camera); return [(S.v.x * 0.5 + 0.5) * w, (-S.v.y * 0.5 + 0.5) * h, S.v.z < 1]; };
   const text = (sx: number, sy: number, str: string, color: string) => { g.fillStyle = OUT; g.fillText(str, sx + 1, sy + 1); g.fillStyle = color; g.fillText(str, sx, sy); };
   const arc = (sx: number, sy: number, r: number, ratio: number, from: number, span: number) => {
     g.lineCap = 'round'; g.lineWidth = 7; g.strokeStyle = OUT; g.beginPath(); g.arc(sx, sy, r, from, from + span); g.stroke();

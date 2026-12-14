@@ -9,7 +9,7 @@ import { sheet } from './load';
 import { net, toState } from '../services/network';
 import { openWorldMap } from './worldMapModal';
 import { openQuests } from './questModal';
-import { drawMinimap } from '../game/render';
+import { cam, drawMinimap, toggleShiftLock } from '../game/render';
 import { openFactions } from './factionModal';
 import { openBestiary } from './bestiaryModal';
 import { COMPANIONS } from '../data/factions';
@@ -120,7 +120,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     <div class="grid grid-cols-3 gap-1">${btn('inventory', 'Inventory (I)')} ${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
     <div class="grid grid-cols-3 gap-1" ${settings.dpad ? '' : 'hidden'}>${dirs.map(([x, y, l]) => (l ? `<button class="btn hold" data-dir="${x},${y}">${l}</button>` : '<span></span>')).join('')}</div>
     <div class="mx-auto space-y-1"><div class="flex gap-1">${[0, 1, 2, 3].map((i) => btn(`s${i}`)).join('')}</div><div class="flex gap-1">${[0, 1, 2, 3, 4].map((i) => btn(`q${i}`)).join('')}</div></div>
-    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (F)')}${btn('dodge', 'Dodge (Alt)')}${btn('draw', 'Draw / Sheathe (Q)')}${btn('crit')}${btn('art')}${btn('jump', 'Jump (Space)')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
+    <div class="grid grid-cols-2 gap-1">${btn('use')}${btn('heal')}${btn('fly')}${btn('parry', 'Parry (F)')}${btn('dodge', 'Dodge (Alt)')}${btn('draw', 'Draw / Sheathe (Q)')}${btn('slock', 'Shift Lock (Ctrl)')}${btn('crit')}${btn('art')}${btn('jump', 'Jump (Space)')}<button class="btn col-span-2" id="manifest"></button><button class="btn hold col-span-2" id="attack">Hold to attack (J)</button></div></div>`;
   const log = (m: string, always = false) => {
     if (!always && !settings.combatLog) return;
     const box = $('#log', app), line = document.createElement('div');
@@ -148,7 +148,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   click(app, '#room', () => { navigator.clipboard?.writeText(net.room?.code ?? '').then(() => log('Room code copied', true), () => log('Could not copy', true)); });
   const persist = (id: SlotId) => writeSave(id, { ...game.s, timestamp: Date.now() });
   const act: Record<string, () => void> = {
-    ' ': () => game.jump(), alt: () => game.dodge(), q: () => game.toggleWeapon(), y: () => game.art(), k: () => game.dashArt(), f: () => game.parry(), e: () => game.interact(), r: () => game.crit(), h: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), p: () => openSheet(), i: () => openInventory(), b: () => { release(); openBestiary(game); },
+    ' ': () => game.jump(), alt: () => game.dodge(), control: () => toggleShiftLock(), q: () => game.toggleWeapon(), y: () => game.art(), k: () => game.dashArt(), f: () => game.parry(), e: () => game.interact(), r: () => game.crit(), h: () => game.recover(), m: () => { release(); openWorldMap(game); }, l: () => { release(); openQuests(game); }, g: () => { release(); openFactions(game); }, v: () => game.manifestAura(), p: () => openSheet(), i: () => openInventory(), b: () => { release(); openBestiary(game); },
   };
   ['z', 'x', 'c', 't'].forEach((k, i) => (act[k] = () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => (act[String(i + 1)] = () => game.useItem(i)));
@@ -173,7 +173,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     if (!e.repeat) act[k]?.();
   }, { signal });
   addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key.toLowerCase() === 'j') attackKey = false; }, { signal });
-  const release = () => { keys.clear(); pad.clear(); attackKey = false; };
+  const release = () => { keys.clear(); pad.clear(); attackKey = false; if (document.pointerLockElement) document.exitPointerLock(); cam.shiftLock = false; };
   addEventListener('blur', release, { signal });
   addEventListener('pagehide', () => persist(slot), { signal });
   const hold = (el: HTMLElement, down: () => void, up: () => void) => {
@@ -210,12 +210,12 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     };
     draw();
   };
-  const ids: Record<string, string> = { manifest: 'v', inventory: 'i', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'h', crit: 'r', art: 'y', draw: 'q', fly: 'k', parry: 'f', dodge: 'alt', jump: ' ' };
+  const ids: Record<string, string> = { manifest: 'v', inventory: 'i', bestiary: 'b', factions: 'g', journal: 'l', map: 'm', use: 'e', heal: 'h', crit: 'r', art: 'y', draw: 'q', fly: 'k', parry: 'f', dodge: 'alt', slock: 'control', jump: ' ' };
   Object.entries(ids).forEach(([id, k]) => click(app, `#${id}`, act[k]));
   [0, 1, 2, 3].forEach((i) => click(app, `#s${i}`, () => game.skill(i)));
   [0, 1, 2, 3, 4].forEach((i) => click(app, `#q${i}`, () => game.useItem(i)));
   click(app, '#quick', () => log(persist('quick') ? 'Quicksaved' : 'Could not save'));
-  click(app, '#leave', () => { persist(slot); stop.abort(); document.body.classList.remove('game'); dispatchEvent(new Event('resize')); exit(); });
+  click(app, '#leave', () => { release(); persist(slot); stop.abort(); document.body.classList.remove('game'); dispatchEvent(new Event('resize')); exit(); });
   const chip = (name: string, label = name) => `<span class="chip" data-tip="${esc(tipFor(game, name))}">${esc(label)}</span>`;
   const row = (book: Record<string, Track>, k: string) => {
     const t = book[k] ?? { level: 0, xp: 0 }, link = LINK[k], need = masteryNeed(t.level);
@@ -323,6 +323,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     set('crit', game.critCd > 0 ? `${CRIT[wd]} ${Math.ceil(game.critCd)}s` : `${CRIT[wd]} (R)`);
     set('art', wart ? (game.artCd > 0 ? `${wart[0]} ${Math.ceil(game.artCd)}s` : `Weapon Art: ${wart[0]} (Y)`) : 'Weapon Art (Y): none');
     set('draw', game.weaponDrawn ? 'Sheathe (Q)' : 'Draw (Q)');
+    $('#slock', app).setAttribute('aria-pressed', String(cam.shiftLock));
     const aura = s.unlockedAura === 'none' ? 'Locked (Req: Lv.50 Weapon Mastery)' : `Manifest ${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura (V)`;
     set('manifest', game.auraActive > 0 ? `Aura ${Math.ceil(game.auraActive)}s` : game.auraCd > 0 && s.unlockedAura !== 'none' ? `Aura recovering ${Math.ceil(game.auraCd)}s` : aura);
     const art = CLASSES[s.mainClass].dash;
