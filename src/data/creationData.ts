@@ -76,7 +76,7 @@ export const GEAR_DEFS: Record<string, GearDef> = {
   'Scout Leggings': gd('legs', { agi: 2 }), 'Iron Greaves': gd('legs', { con: 2, str: 1 }),
   'Swift Boots': gd('feet', { agi: 2, lck: 1 }), 'Iron Sabatons': gd('feet', { con: 1, str: 1 }),
 };
-/** Also matches faction-prefixed names such as "Varsilia Guard Cloak". */
+/** Also matches faction-prefixed names such as "Valenreach Crown Guard Cloak". */
 export const gearDef = (name: string): GearDef | undefined => GEAR_DEFS[name] ?? GEAR_DEFS[Object.keys(GEAR_DEFS).find((k) => name.endsWith(k)) ?? ''];
 export const gearLines = (d: GearDef) => [...PRIMARY.filter((k) => d.bonus[k]).map((k) => `+${d.bonus[k]} ${k.toUpperCase()}`), ...(d.hp ? [`+${d.hp} Max HP`] : []), ...(d.mp ? [`+${d.mp} Max MP`] : []), ...(d.sta ? [`+${d.sta} Max Stamina`] : [])];
 

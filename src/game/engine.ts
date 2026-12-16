@@ -3,6 +3,7 @@ import { CATALOG, HUBS } from '../data/quests';
 import type { ActiveQuest, QuestDefinition } from '../types/game';
 import { CONSUMABLES, COMPANIONS, FACTIONS, GUILDS, GUILD_QUESTS, QUEST_REP, RIVALS, SOLDIERS, UNDEAD, ZONE_FACTION, getRepTier } from '../data/factions';
 import type { CompanionId, GuildId } from '../types/game';
+import { traitFx } from '../data/traits';
 import { BESTIARY, MOB_SKILLS, bossIn, rollSkill } from '../data/bestiary';
 import { syncBonus, train, type Craft } from '../systems/masterySystem';
 import type { GearSlot, LifeSkill, QuickSlotItem, Stat, Track, CoopHit, CoopPlayer } from '../types/game';
@@ -103,7 +104,7 @@ export class Game {
     if (!f && bossIn(h.zoneId)?.id === h.foe) { this.spawnBoss(); f = find(); }
     if (!f || f.hp <= 0 || f.kind !== 'goblin') return;
     f.posture = Math.max(f.posture, h.posture); f.stagger = Math.max(f.stagger, h.stagger);
-    this.hit(f, Math.max(h.damage, f.hp - h.hp), true);
+    this.hit(f, Math.max(h.damage, f.hp - h.hp), true, h.by ?? 'Teammate', h.lvl ?? 1);
   }
   private foeId(t: Thing) { return t.boss ?? t.name ?? this.zone.enemy; }
   private record(t: Thing) { return (this.s.bestiary[this.foeId(t)] ??= { kills: 0, discovered: true }); }
@@ -121,7 +122,7 @@ export class Game {
     if (t.boss || Math.random() < 0.08) this.findWeapon();
     if (t.boss || t.name) this.relicRoll(t.boss ? 1 : 0.5);
     if (t.boss) {
-      s.defeatedBosses.push(t.boss); s.gold += 100 * this.zone.tier;
+      this.bossFight = null; s.defeatedBosses.push(t.boss); s.gold += 100 * this.zone.tier;
       add('Void Core'); add('Dragon Scale');
       this.log(`Great enemy felled: +${100 * this.zone.tier} gold`);
     } else if (Math.random() < 0.6 + s.stats.lck * 0.01) add(BESTIARY[this.foeId(t)].dropMaterial);
@@ -202,12 +203,13 @@ export class Game {
     }
     if (id === 'hirge' && s.currentHp < s.stats.health * 0.45 && pal.healCd <= 0) {
       pal.healCd = 8; s.currentHp = Math.min(s.stats.health, s.currentHp + 30 * this.healing());
-      this.log('Hirge heals you');
+      this.log('Thessaly heals you');
     }
   }
   input = { x: 0, y: 0, attack: false, sprint: false };
   dashCd = 0; guardAt = -99; clock = 0; combatT = 0; slashT = 0; slashMax = 0.32; z = 0; vz = 0;
-  sprinting = false; runAtkT = 0; slideT = 0; vaultT = 0; plunging = false; slashStep = 0; lastSwing = -9; pending: (() => void) | null = null; manualDraw = false; sheathed = false; critCd = 0; artCd = 0;
+  sprinting = false; runAtkT = 0;
+  bossFight: { f: Thing; dmg: Record<string, number>; lvl: Record<string, number>; last: number; base: number } | null = null; slideT = 0; vaultT = 0; plunging = false; slashStep = 0; lastSwing = -9; pending: (() => void) | null = null; manualDraw = false; sheathed = false; critCd = 0; artCd = 0;
   rings: { x: number; y: number; r: number; col: string; at: number }[] = []; dashAt = 0; fx: { x: number; y: number; text: string; at: number }[] = []; private stealth = 0;
   private atk = 0; parryT = 0; private parryCd = 0; dodgeT = 0; face = { x: 1, y: 0 };
   constructor(public s: SaveData, public autoLevel: boolean, private log: (m: string) => void) { this.loadZone(s.currentZoneId); this.refreshAura(); }
@@ -215,7 +217,7 @@ export class Game {
   private get state() { return (this.s.zoneState[this.s.currentZoneId] ??= { dead: [], chest: false }); }
   loadZone(id: string) {
     const s = this.s, z = ZONES[id] ?? ZONES.forest_road;
-    s.currentZoneId = z.id; s.continent = z.continent;
+    s.currentZoneId = z.id; s.continent = z.continent; this.bossFight = null;
     this.buildings = HUBS.includes(z.id) ? [{ x: 90, y: 230, w: 48, d: 36, roof: '#8a3b32' }, { x: 300, y: 230, w: 48, d: 36, roof: '#3f5c8a' }, { x: 70, y: 490, w: 48, d: 36, roof: '#6b5a2e' }, { x: 350, y: 360, w: 48, d: 36, roof: '#8a3b32' }] : [];
     if (!s.discoveredZones.includes(z.id)) s.discoveredZones.push(z.id);
     this.progress('reach_zone');
@@ -263,10 +265,11 @@ export class Game {
   }
   private dist(t: Thing) { return Math.hypot(t.x - this.s.position.x, t.y - this.s.position.y); }
   private near(list: Thing[], range: number) { return list.filter((t) => t.hp > 0 && this.dist(t) <= range).sort((a, b) => this.dist(a) - this.dist(b))[0]; }
-  private hit(t: Thing, dmg: number, remote = false) {
+  private hit(t: Thing, dmg: number, remote = false, by = 'You', lvl = this.s.level) {
     if (t.kind === 'dummy') return this.pop(t, Math.round(dmg));
     const dealt = Math.round(!remote && t.stagger > 0 ? dmg * 2 : dmg);
     if (t.boss && t.hp > t.max! / 2 && t.hp - dealt <= t.max! / 2) this.log(`${t.name} enters phase two!`);
+    if (t.boss) this.fight(t, by, lvl, Math.min(dealt, t.hp));
     t.hp -= dealt;
     this.pop(t, dealt);
     if (!remote && t.kind === 'goblin' && (!t.name || t.boss)) this.onHit({ zoneId: this.s.currentZoneId, foe: t.boss ?? String(this.foes.indexOf(t)), hp: t.hp, damage: dealt, posture: t.posture, stagger: t.stagger });
@@ -351,7 +354,7 @@ export class Game {
   ring(x: number, y: number, r: number, col: string) { this.rings.push({ x, y, r, col, at: performance.now() }); }
   private baseDmg(w: string) {
     const s = this.s, d = disciplineOf(w), lvl = (s.weaponMastery[d]?.level ?? 0) + (s.skillMastery['Basic Strike']?.level ?? 0);
-    return (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * lvl) * (hasAffinity(s.mainClass, w) ? 1.25 : 1);
+    return (w ? s.stats[weaponStat(w)] * weaponPower(w) * (1 + 0.15 * (s.weaponUpgrades[w] ?? 0)) : s.stats.str + s.stats.agi * 0.5) * (1 + 0.02 * lvl) * (hasAffinity(s.mainClass, w) ? 1.25 : 1) * traitFx(s.stats).damage;
   }
   private strike(f: Thing, mult: number, posture = 0, stagger = 0) {
     f.posture += posture;
@@ -359,6 +362,22 @@ export class Game {
     if (f.posture >= (f.boss ? 200 : 100)) { f.posture = 0; f.stagger = 2.5; }
     const w = this.s.weapon ?? '';
     this.hit(f, this.perk(this.baseDmg(w) * mult, disciplineOf(w) === 'Spellcraft', f));
+  }
+  /** Boss fights track each attacker's damage. Scaled HP = base + attackers x (sum of their levels) / divisor (25 for sub-bosses, 10 for continent bosses). */
+  private fight(t: Thing, by: string, lvl: number, amount: number) {
+    let b = this.bossFight;
+    if (!b || b.f !== t) b = this.bossFight = { f: t, dmg: {}, lvl: {}, last: this.clock, base: BESTIARY[t.boss!]?.hp ?? t.max ?? t.hp };
+    b.dmg[by] = (b.dmg[by] ?? 0) + amount; b.lvl[by] = lvl; b.last = this.clock;
+    const names = Object.keys(b.lvl), sum = names.reduce((n, k) => n + b.lvl[k], 0);
+    const max = b.base + (names.length * sum) / (['azula', 'forbidden', 'fountain', 'arun'].includes(this.zone.id) ? 10 : 25);
+    if (t.max !== max) { t.hp += max - (t.max ?? max); t.max = max; }
+  }
+  private resetBoss() {
+    const b = this.bossFight;
+    this.bossFight = null;
+    if (!b || b.f.hp <= 0) return;
+    b.f.max = b.base; b.f.hp = b.base; b.f.posture = 0; b.f.stagger = 0;
+    this.log(`${b.f.name} recovers to full health`);
   }
   private foesNear(r: number) { return this.foes.filter((f) => f.hp > 0 && this.dist(f) < r); }
   private slam() {
@@ -538,6 +557,8 @@ export class Game {
   update(dt: number) {
     const s = this.s, p = s.position;
     this.atk -= dt; this.stable -= dt; this.ward -= dt; this.companion(dt); this.parryT -= dt; this.parryCd -= dt; this.dodgeT -= dt; this.dashCd -= dt; this.clock += dt;
+    const fx = traitFx(s.stats);
+    if (this.bossFight && this.clock - this.bossFight.last >= 30) this.resetBoss(); // nobody hit it for 30 seconds
     this.combatT = Math.max(0, this.combatT - dt); this.slashT = Math.max(0, this.slashT - dt);
     this.slideT = Math.max(0, this.slideT - dt); this.vaultT = Math.max(0, this.vaultT - dt); this.critCd = Math.max(0, this.critCd - dt); this.runAtkT = Math.max(0, this.runAtkT - dt); this.artCd = Math.max(0, this.artCd - dt);
     if (this.pending && this.slashT <= this.slashMax * 0.5) { const run = this.pending; this.pending = null; run(); }
@@ -551,7 +572,7 @@ export class Game {
     if (cam.shiftLock) this.face = { x: cam.fx, y: cam.fz };
     else if (len) this.face = { x: x / len, y: y / len };
     const dir = cam.shiftLock ? { x: len ? x / len : cam.fx, y: len ? y / len : cam.fz } : this.face;
-    const base = 30 + s.stats.agi * 1.5;
+    const base = (30 + s.stats.agi * 1.5) * fx.speed;
     this.sprinting = this.input.sprint && len > 0 && s.currentAura > 2 && this.z <= 0 && this.slideT <= 0;
     if (this.sprinting) s.currentAura = Math.max(0, s.currentAura - 8 * dt);
     const agi = this.slideT > 0 ? base * 1.85 : this.dodgeT > 0 ? 140 : this.runAtkT > 0 ? base * 1.75 : len || this.vaultT > 0 ? base * (this.sprinting ? 1.45 : 1) * (this.vaultT > 0 ? 1.4 : 1) : 0;
@@ -573,8 +594,8 @@ export class Game {
     const gate = this.props.find((t) => t.to && this.dist(t) < 7);
     if (gate) return this.travel(gate.to!);
     if (p.x > 384 && p.x < 400 && p.y > 96 && p.y < 112) s.currentHp -= 6 * dt; // thorn patch
-    if (!this.sprinting) s.currentAura = Math.min(s.stats.aura, s.currentAura + (2 + s.stats.con * 0.1) * dt); // no regeneration while sprinting
-    s.currentMp = Math.min(s.stats.mana, s.currentMp + (1 + s.stats.int * 0.1) * dt);
+    if (!this.sprinting) s.currentAura = Math.min(s.stats.aura, s.currentAura + (2 + s.stats.con * 0.1) * fx.staRegen * dt); // no regeneration while sprinting
+    s.currentMp = Math.min(s.stats.mana, s.currentMp + (1 + s.stats.int * 0.1) * fx.mpRegen * dt);
     if (this.input.attack && this.z > 2 && !this.plunging) { // aerial plunge
       this.plunging = true; this.vz = -130; this.combatT = 5; this.slashT = this.slashMax; this.manualDraw = false; this.sheathed = false;
     }
@@ -589,7 +610,7 @@ export class Game {
       if (t) {
         const level = s.weaponMastery[d]?.level ?? 0, strike = s.skillMastery['Basic Strike']?.level ?? 0, step = this.slashStep;
         let dmg = this.baseDmg(w) * (step === 2 ? 1.5 : step === 1 ? 1.1 : 1) * (this.sprinting ? 1.2 : 1);
-        if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100) dmg *= 1.5;
+        if (Math.random() < (s.stats.lck * 0.5 + level + strike + (isBow(w) ? 10 : 0)) / 100 + fx.crit) dmg *= 1.5;
         if (this.auraActive > 0) dmg += s.stats.int * 0.75 + s.stats.wis * 0.75;
         const gain = t.kind === 'dummy' ? 2 : t.boss ? 14 : 8;
         const posture = (POSTURE[d] ?? 8) * (step === 2 ? 2 : 1) + (s.joinedGuild === 'warriors' && !spell ? 15 : 0);

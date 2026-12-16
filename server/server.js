@@ -47,7 +47,7 @@ wss.on('connection', (ws) => {
     else if (m.type === 'chat') relay(room, { type: 'chat', name: me.name, text: str(m.text, 120) }, ws);
     else if (m.type === 'hit') {
       const h = m.hit ?? {};
-      relay(room, { type: 'hit', hit: { zoneId: str(h.zoneId), foe: str(h.foe, 48), hp: num(h.hp), damage: Math.max(0, num(h.damage)), posture: num(h.posture), stagger: Math.min(3, num(h.stagger)) } }, ws);
+      relay(room, { type: 'hit', hit: { zoneId: str(h.zoneId), foe: str(h.foe, 48), hp: num(h.hp), damage: Math.max(0, num(h.damage)), posture: num(h.posture), stagger: Math.min(3, num(h.stagger)), by: me.name, lvl: me.level } }, ws);
     }
   });
 });

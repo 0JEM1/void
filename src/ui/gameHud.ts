@@ -9,6 +9,7 @@ import { sheet } from './load';
 import { net, toState } from '../services/network';
 import { openWorldMap } from './worldMapModal';
 import { openQuests } from './questModal';
+import { activeTraits, traitNote } from '../data/traits';
 import { cam, drawMinimap, toggleShiftLock } from '../game/render';
 import { openFactions } from './factionModal';
 import { openBestiary } from './bestiaryModal';
@@ -114,7 +115,8 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
   app.innerHTML = `<div class="hud top-2 left-2 w-52 text-left">
     <button class="btn w-full text-left" id="portrait"><span id="who"></span>${['hp', 'mp', 'aura', 'xp'].map((b) => `<span class="bar"><i id="${b}"></i></span>`).join('')}<small id="nums"></small></button>
     <div class="panel text-sm" id="pal">No Permanent Companion</div></div>
-  <div class="hud top-2 right-2 w-48 text-right"><canvas id="minimap" width="148" height="148" aria-label="Minimap"></canvas><div id="clock"></div>${coop && net.room ? btn('room', `Room ${esc(net.room.code)} (copy)`) : ''}</div>
+  <div class="hud top-2 right-2 w-48 text-right"><canvas id="minimap" width="148" height="148" aria-label="Minimap"></canvas><div id="clock"></div><div id="dmg" class="panel text-sm" hidden></div>${coop && net.room ? btn('room', `Room ${esc(net.room.code)} (copy)`) : ''}</div>
+  <div class="hud boss" id="boss" hidden><div id="bossname"></div><div class="bossbar"><i id="bossfill"></i></div><small id="bossnums"></small></div>
   <div class="hud center"><div id="log" class="log" ${settings.combatLog ? '' : 'hidden'}></div><input id="chat" maxlength="120" placeholder="Press Enter to chat"></div>
   <div class="hud bottom-2 inset-x-2 flex flex-wrap items-end justify-between gap-2">
     <div class="grid grid-cols-3 gap-1">${btn('inventory', 'Inventory (I)')} ${btn('bestiary', 'Bestiary (B)')} ${btn('factions', 'Factions (G)')} ${btn('journal', 'Journal (L)')} ${btn('map', 'Map (M)')} ${btn('quick', 'Quicksave')} ${btn('leave', 'Menu')}</div>
@@ -234,6 +236,7 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
       <div class="flex gap-2 justify-center flex-wrap">${ready ? '<button class="btn" id="up">Level up</button>' : ''}<button class="btn" id="log-open">Quest Journal (L)</button><button class="btn" id="to-inv">Inventory (I)</button></div></section>
     <section class="sheet-card space-y-1"><h3>Attributes</h3><p class="chip">Unspent stat points: ${s.skillPoints}</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">${PRIMARY.map((k) => `<div class="flex items-center gap-2" data-tip="${esc(statTip(game, k))}"><b class="w-12">${k.toUpperCase()}</b><span class="flex-1">${x[k] - s.bonusStats[k]} + ${s.bonusStats[k]} = <b>${x[k]}</b></span><button class="btn" data-stat="${k}" aria-label="Add ${k}" ${s.skillPoints ? '' : 'disabled'}>+</button></div>`).join('')}</div></section>
+    <section class="sheet-card space-y-1"><h3>Traits and titles</h3><div class="flex flex-wrap gap-1">${activeTraits(x).map((tr) => `<span class="chip" data-tip="${esc(`${tr.name}\nTier ${tr.tier}\n${traitNote(tr)}`)}">${esc(tr.name)}</span>`).join('') || 'Raise your stats to unlock traits.'}</div></section>
     <section class="sheet-card space-y-2"><h3>Life skills</h3><div class="${grid}">${LIFE_SKILLS.map((k) => row(s.lifeSkills, k)).join('')}</div>
       <h3>Weapon disciplines</h3><div class="${grid}">${DISCIPLINES.map((k) => row(s.weaponMastery, k)).join('')}</div>
       <h3>Combat techniques</h3><div class="${grid}">${[...TECHNIQUES, ...s.skillSlots.flatMap((k) => (k ? [k.name] : []))].map((k) => row(s.skillMastery, k)).join('')}</div></section>`;
@@ -324,6 +327,14 @@ export function startGame(app: HTMLElement, slot: SlotId, exit: () => void, coop
     set('art', wart ? (game.artCd > 0 ? `${wart[0]} ${Math.ceil(game.artCd)}s` : `Weapon Art: ${wart[0]} (Y)`) : 'Weapon Art (Y): none');
     set('draw', game.weaponDrawn ? 'Sheathe (Q)' : 'Draw (Q)');
     $('#slock', app).setAttribute('aria-pressed', String(cam.shiftLock));
+    const bf = game.bossFight, bossEl = $('#boss', app), dmgEl = $('#dmg', app);
+    if (bf && bf.f.hp > 0) { // boss bar and damage leaderboard
+      bossEl.hidden = false; dmgEl.hidden = false;
+      const max = bf.f.max ?? bf.f.hp;
+      set('bossname', `${bf.f.name} Lv. ${game.zone.tier * 10 + 5}`); set('bossnums', `${Math.ceil(bf.f.hp)} / ${Math.ceil(max)}`);
+      $('#bossfill', app).style.width = `${Math.max(0, bf.f.hp / max) * 100}%`;
+      dmgEl.innerHTML = `<b>Damage</b>${Object.entries(bf.dmg).sort((a, b) => b[1] - a[1]).map(([n, d]) => `<div>${esc(n)}: ${Math.round(d)} (${((d / max) * 100).toFixed(1)}%)</div>`).join('')}<small>Resets in ${Math.max(0, Math.ceil(30 - (game.clock - bf.last)))}s</small>`;
+    } else { bossEl.hidden = true; dmgEl.hidden = true; }
     const aura = s.unlockedAura === 'none' ? 'Locked (Req: Lv.50 Weapon Mastery)' : `Manifest ${s.unlockedAura === 'basic' ? 'Basic' : 'Proper'} Aura (V)`;
     set('manifest', game.auraActive > 0 ? `Aura ${Math.ceil(game.auraActive)}s` : game.auraCd > 0 && s.unlockedAura !== 'none' ? `Aura recovering ${Math.ceil(game.auraCd)}s` : aura);
     const art = CLASSES[s.mainClass].dash;

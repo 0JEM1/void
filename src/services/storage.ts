@@ -1,4 +1,5 @@
 import { SLOTS, type Profile, type ActiveSkill, type LiveState, type LifeSkill, type MainClass, type NewSave, type Track, type SaveData, type Settings, type SlotId } from '../types/game';
+import { RENAMES } from '../data/world';
 import { CLASSES, HIDDEN_POWER, classBonus, computeStats } from '../data/creationData';
 import { CATALOG } from '../data/quests';
 import { LIFE_SKILLS, syncBonus } from '../systems/masterySystem';
@@ -50,6 +51,10 @@ export function getSave(id: SlotId): SaveData | null {
   if (first) for (const [k, v] of [['Guard Cloak', 15], ['Relic Mail', 30], ['Dragonscale Aegis', 40]] as const) for (const n of full.inventory) if (n.endsWith(k)) full.stats.health -= v; // bought gear used to add stats directly
   if (full.weapon && !full.inventory.includes(full.weapon)) full.inventory.push(full.weapon);
   if (full.weaponUpgradeLevel > 0 && full.weapon) { full.weaponUpgrades[full.weapon] ??= full.weaponUpgradeLevel; full.weaponUpgradeLevel = 0; }
+  const ren = (k: string) => RENAMES[k] ?? k; // earlier boss and enemy names
+  full.defeatedBosses = full.defeatedBosses.map(ren);
+  full.bestiary = Object.fromEntries(Object.entries(full.bestiary).map(([k, v]) => [ren(k), v]));
+  full.activeQuests.forEach((q) => { q.targetName = ren(q.targetName); });
   syncBonus(full);
   return full;
 }
@@ -58,5 +63,5 @@ export const deleteSave = (id: SlotId) => write(id, null);
 export function createTestSave(id: SlotId) {
   const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
   writeSave(id, { ...DEFAULTS(), name: pick(['Kael', 'Mira', 'Jin', 'Seren']), race: 'Human', mainClass: pick<MainClass>(['Warrior', 'Mage', 'Rogue']), weapon: pick(['Longsword', 'Arcane Wand', 'Dagger', 'Longbow']),
-    continent: 'The Shattered Lands', tutorialGraduated: true, currentZoneId: 'lannegar', discoveredZones: ['lannegar'], level: 1 + Math.floor(Math.random() * 50), timestamp: Date.now() });
+    continent: 'Valenreach Heartland', tutorialGraduated: true, currentZoneId: 'lannegar', discoveredZones: ['lannegar'], level: 1 + Math.floor(Math.random() * 50), timestamp: Date.now() });
 }

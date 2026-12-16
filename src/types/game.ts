@@ -53,4 +53,4 @@ export interface Profile { displayName: string }
 export interface PlayerState { race: string; level: number; weapon: string; zoneId: string; x: number; y: number; hp: number; maxHp: number; air: boolean; attacking: boolean }
 export interface CoopPlayer extends PlayerState { id: string; name: string }
 export interface Room { code: string; hostId: string; launched: boolean; players: CoopPlayer[] }
-export interface CoopHit { zoneId: string; foe: string; hp: number; damage: number; posture: number; stagger: number }
+export interface CoopHit { zoneId: string; foe: string; hp: number; damage: number; posture: number; stagger: number; by?: string; lvl?: number }

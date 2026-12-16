@@ -25,7 +25,7 @@ body.game #app{position:relative;z-index:1;pointer-events:none}
 #mp{background:#4a72e0}#aura{background:#4fc3c9}#xp{background:#e8c547}
 .log{height:6rem;overflow-y:auto;background:#05040ab0;padding:.25rem;text-align:left}
 .hold{touch-action:none;user-select:none}
-.hud.center{top:.5rem;left:50%;transform:translateX(-50%);width:min(22rem,38vw)}
+.hud.center{top:4rem;left:50%;transform:translateX(-50%);width:min(22rem,38vw)}
 .hud input{pointer-events:auto}
 @media (max-width:700px){.hud.center{top:12rem;width:60vw}}
 .hud canvas{pointer-events:auto;cursor:pointer;image-rendering:pixelated;border:2px solid #6b5a8e;background:#05040a;width:148px;height:148px;margin-left:auto}
@@ -54,3 +54,8 @@ dialog.wide{width:min(56rem,96vw)}
 body.game #gl{display:block}
 body.game #bg{z-index:1;background:transparent}
 body.game #app{z-index:2}
+
+.hud.boss{top:.5rem;left:50%;transform:translateX(-50%);width:min(28rem,50vw);text-align:center}
+.hud[hidden]{display:none}
+.bossbar{height:14px;margin:2px 0;background:#05040a;border:2px solid #6b5a8e}
+.bossbar i{display:block;height:100%;background:#c0392b}

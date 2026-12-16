@@ -1,8 +1,8 @@
 import type { ActiveSkill, CompanionId, GuildId } from '../types/game';
 export const FACTIONS: Record<string, string> = {
-  varsilia: 'Varsilia', ilmara: 'Ilmara', mercia: 'Mercia', thuriam: 'Thuriam', ashina: 'Ashina Clan', senpou: 'Senpou Order',
-  sylph: 'Sylph & Cait Sith Alliance', salamander: 'Salamander Dominion',
-  warriors: 'Warrior’s Guild', wizards: 'Wizard’s Guild', clerics: 'The Three / Clerics', seventh_house: 'Seventh House',
+  varsilia: 'Valenreach Crown', ilmara: 'Goldspire Concord', mercia: 'Emberrot Marches', thuriam: 'Aurelith Conclave', ashina: 'Cindervault Clan', senpou: 'Hollowbell Order',
+  sylph: 'Windhaven & Amberplain Alliance', salamander: 'Cinderhold Dominion',
+  warriors: 'Warrior’s Guild', wizards: 'Wizard’s Guild', clerics: 'The Triad / Clerics', seventh_house: 'Veilhand House',
 };
 export const ZONE_FACTION: Record<string, string> = {};
 Object.entries({
@@ -28,12 +28,12 @@ export const GUILDS: Record<GuildId, { perk: string; skills: SkillRow[] }> = {
 };
 export const GUILD_QUESTS: Record<string, GuildId> = { book: 'wizards', outpost: 'warriors', smugglers: 'seventh_house' };
 export const QUEST_REP = { Story: 15, Guild: 12, Companion: 10, Side: 10, 'Town Hall': 8 };
-export const SOLDIERS: Record<string, string> = { 'Ashina Soldier': 'ashina', Samurai: 'ashina', 'Warrior Monk': 'senpou', 'Golden Knight': 'ilmara', 'Flame Raider': 'salamander' };
+export const SOLDIERS: Record<string, string> = { 'Cindervault Soldier': 'ashina', Samurai: 'ashina', 'Warrior Monk': 'senpou', 'Golden Knight': 'ilmara', 'Flame Raider': 'salamander' };
 export const UNDEAD = ['Drowned Villager', 'Water Sprite'];
 export const COMPANIONS: Record<CompanionId, { name: string; role: string; zone: string; maxHp: number; weapon: string }> = {
-  grissenda: { name: 'Grissenda', role: 'Warrior: taunts, tanks, lowers damage you take', zone: 'limgrave', maxHp: 220, weapon: 'Sword and Shield' },
-  hirge: { name: 'Hirge', role: 'Cleric: heals below 45% HP, smites undead', zone: 'altus', maxHp: 130, weapon: 'Mace' },
-  adaon: { name: 'Adaon', role: 'Rogue: fast, critical hits, disarms chests', zone: 'coast', maxHp: 110, weapon: 'Daggers' },
+  grissenda: { name: 'Marrowyn', role: 'Warrior: taunts, tanks, lowers damage you take', zone: 'limgrave', maxHp: 220, weapon: 'Sword and Shield' },
+  hirge: { name: 'Thessaly', role: 'Cleric: heals below 45% HP, smites undead', zone: 'altus', maxHp: 130, weapon: 'Mace' },
+  adaon: { name: 'Corvane', role: 'Rogue: fast, critical hits, disarms chests', zone: 'coast', maxHp: 110, weapon: 'Daggers' },
 };
 export const CONSUMABLES = { 'Health Potion': 20, 'Mana Pill': 20, 'Qi Stone': 25, 'Drana Stabilizer': 60, 'Spiced Fish': 15, 'Trail Ration': 12, 'Hearty Stew': 25 };
 export const GEAR = [

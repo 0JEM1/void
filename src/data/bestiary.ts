@@ -12,13 +12,13 @@ Rot Hound|1|Fire|Hunts the scarlet wastes.
 Golden Knight|0|Lightning|Heavy armour, rigid oaths.
 Fire Monk|0|Parry|Tends a forbidden flame.
 Storm Beastman|3|Parry|Rides the winds of a broken city.
-Dugbog|1|Fire|Lurks under marsh water.
+Mudgulper|1|Fire|Lurks under marsh water.
 Loyalist Raider|0|Aura|Raids lonely farms.
 Poacher|0|Parry|Traps rare creatures.
 Animated Armour|5|Lightning|A suit that never sleeps.
-Ashwinder|4|Aura|A serpent born of embers.
-Acromantula|1|Fire|A giant forest spider.
-Ashina Soldier|0|Parry|Defends the clan to the last.
+Cinderwyrm|4|Aura|A serpent born of embers.
+Webstalker|1|Fire|A giant forest spider.
+Cindervault Soldier|0|Parry|Defends the clan to the last.
 Samurai|0|Parry|Patient and precise.
 Estate Raider|0|Fire|Loots a burning memory.
 Warrior Monk|0|Spirit|Seeks undying flesh.
@@ -31,18 +31,18 @@ Flame Raider|6|Spirit|Burns what it cannot take.
 Water Sprite|4|Lightning|A restless current.
 Ruin Guardian|5|Lightning|Wakes when stones are moved.
 Rock Golem|5|Aura|Slow, patient, very hard.
-Tree Guardian|7|Fire|Sworn to the World Tree.
+Tree Guardian|7|Fire|Sworn to the Everroot.
 Bounty Hunter|9|Parry|Paid to find the Hunted.
 Town Guard|9|Parry|Keeps the peace by force.`;
 // name|zone|weakness|lore
-const BOSS_ROWS = `Margit, the Fell Omen|limgrave|Parry|Bars the road to the castle.
-Starscourge Radahn|caelid|Aura|A general lost to the rot.
-Maliketh, the Black Blade|azula|Parry|Keeper of a sealed death.
-Lord Voldemort’s Shade|forbidden|Spirit|A remnant in the dark wood.
-Genichiro Ashina|ashina|Lightning|Would pay any price for Ashina.
-Isshin, the Sword Saint|fountain|Parry|The blade perfected.
-Oberon, the Fairy King|arun|Fire|A false king in the great tree.
-Undermother (Secret Boss)|sunken|Spirit|Something waiting below the valley.`;
+const BOSS_ROWS = `Brannoch, the Gatewarden|limgrave|Parry|Bars the road to the castle.
+Vaelor Starbreaker|caelid|Aura|A general lost to the rot.
+Orsolon, the Hollow Blade|azula|Parry|Keeper of a sealed death.
+The Gloamwood Wraith|forbidden|Spirit|A remnant in the dark wood.
+Kaedric Cindervault|ashina|Lightning|Would pay any price for Cindervault.
+Sevrin, the Ember Saint|fountain|Parry|The blade perfected.
+Auren, the Rootbound King|arun|Fire|A false king in the great tree.
+The Deepmother (Secret Boss)|sunken|Spirit|Something waiting below the valley.`;
 export const BESTIARY: Record<string, BestiaryEntry> = {};
 for (const row of FOES.split('\n')) {
   const [id, c, weakness, lore] = row.split('|');

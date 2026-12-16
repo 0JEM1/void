@@ -7,33 +7,33 @@ export const BIOMES: Record<string, [string, string]> = {
 // id|name|tier|biome|enemy|links (each link written once)
 const TABLE: Record<string, string> = {
 'Tutorial': `forest_road|A Forest Road|0|forest|Goblin|lannegar`,
-'The Shattered Lands': `lannegar|Lannegar Valley|1|forest|Bandit|limgrave
-limgrave|Limgrave (Docks, Gatefront)|2|forest|Ruin Soldier|liurnia,caelid,coast
-liurnia|Liurnia of the Lakes|4|lake|Marsh Sorcerer|altus
-caelid|Caelid|7|rot|Rot Hound|
-altus|Altus Plateau|6|gold|Golden Knight|giants
-giants|Mountaintops of the Giants|8|snow|Fire Monk|azula
-azula|Crumbling Farum Azula|9|stone|Storm Beastman|`,
-'The Arcane Highlands': `coast|Coastal Cavern (Port)|3|lake|Dugbog|feldcroft,outskirts
-feldcroft|Feldcroft Region|4|forest|Loyalist Raider|shogwarts
-shogwarts|South Hogwarts Region|2|forest|Poacher|castle
-castle|Hogwarts Grounds & Castle|1|stone|Animated Armour|hogsmeade,forbidden
-hogsmeade|Hogsmeade Valley|2|snow|Ashwinder|
-forbidden|Forbidden Forest|8|dark|Acromantula|`,
-'Ashina & The Sacred Peaks': `outskirts|Ashina Outskirts (Port)|3|ash|Ashina Soldier|ashina,swilvane
-ashina|Ashina Castle|5|stone|Samurai|hirata,senpou,sunken
-hirata|Hirata Estate|4|ash|Estate Raider|
-senpou|Senpou Temple, Mt. Kongo|6|stone|Warrior Monk|
-sunken|Sunken Valley|7|lake|Valley Gunner|mibu
-mibu|Mibu Village|7|dark|Drowned Villager|fountain
-fountain|Fountainhead Palace|9|gold|Palace Noble|`,
-'Alfheim & The World Tree': `swilvane|Swilvane (Sylph Port)|3|forest|Wind Scout|arun
-freelia|Freelia (Cait Sith)|3|gold|Wild Beast|
-gattan|Gattan (Salamander)|5|rot|Flame Raider|
-undine|Undine Territory|4|lake|Water Sprite|
-spriggan|Spriggan Ancient Ruins|6|stone|Ruin Guardian|
-gnome|Gnome & Leprechaun Highlands|5|snow|Rock Golem|
-arun|The World Tree (Arun)|9|gold|Tree Guardian|freelia,gattan,undine,spriggan,gnome`,
+'Valenreach Heartland': `lannegar|Harrowmere Vale|1|forest|Bandit|limgrave
+limgrave|Valenreach Harbor|2|forest|Ruin Soldier|liurnia,caelid,coast
+liurnia|Mistveil Lakes|4|lake|Marsh Sorcerer|altus
+caelid|Emberrot Barrens|7|rot|Rot Hound|
+altus|Goldspire Plateau|6|gold|Golden Knight|giants
+giants|Titanrest Summit|8|snow|Fire Monk|azula
+azula|Stormwreck Citadel|9|stone|Storm Beastman|`,
+'Elderwood Canopy': `coast|Tidecut Cavern (Port)|3|lake|Mudgulper|feldcroft,outskirts
+feldcroft|Thornfield|4|forest|Loyalist Raider|shogwarts
+shogwarts|Southmoor|2|forest|Poacher|castle
+castle|Aurelith Keep|1|stone|Animated Armour|hogsmeade,forbidden
+hogsmeade|Frostbrook Village|2|snow|Cinderwyrm|
+forbidden|Gloamwood|8|dark|Webstalker|`,
+'Cindervein Caldera': `outskirts|Kestrel Reach (Port)|3|ash|Cindervault Soldier|ashina,swilvane
+ashina|Cindervault Castle|5|stone|Samurai|hirata,senpou,sunken
+hirata|Smolder Estate|4|ash|Estate Raider|
+senpou|Hollowbell Temple|6|stone|Warrior Monk|
+sunken|Drownedvale|7|lake|Valley Gunner|mibu
+mibu|Mirewick Village|7|dark|Drowned Villager|fountain
+fountain|Sunwell Palace|9|gold|Palace Noble|`,
+'Frostspire Crags': `swilvane|Windhaven (Port)|3|forest|Wind Scout|arun
+freelia|Amberplain|3|gold|Wild Beast|
+gattan|Cinderhold|5|rot|Flame Raider|
+undine|Brineglass Shallows|4|lake|Water Sprite|
+spriggan|Rootwoven Ruins|6|stone|Ruin Guardian|
+gnome|Stoneroot Heights|5|snow|Rock Golem|
+arun|The Everroot|9|gold|Tree Guardian|freelia,gattan,undine,spriggan,gnome`,
 };
 export const ZONES: Record<string, Zone> = {};
 const links: [string, string][] = [];
